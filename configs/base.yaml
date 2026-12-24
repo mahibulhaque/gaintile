@@ -8,6 +8,9 @@ data:
   leakage_threshold: 0.95   # check the example sheets before committing the manifest
   crop: 128
   crops_per_image: 8
+  cache: datasets/4K-Rain13K-cache   # build with `python -m gaintile.data.cache`
+  cache_crops: 8      # grid tiles stored per image
+  cache_shards: 8
   images_per_gpu: 4   # 32 tiles per GPU
   workers: 2          # Kaggle has 4 CPU cores
 train:

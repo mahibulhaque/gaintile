@@ -46,9 +46,10 @@ class Base(nn.Module):
         """Restore crops using whole-image context.
 
         coarse: (B, 3, hc, wc) pooled whole images. x: (B, K, 3, h, w) crops.
-        top, left: (B, K) crop positions in the full image. Returns unclipped y0 like x.
+        top, left: (B, K) crop origins in the full image, or (B, K, h) and (B, K, w) positions
+        of every row and column (see `geometry.sample_coarse`). Returns unclipped y0 like x.
         """
         b, k, _, h, w = x.shape
         maps = self.maps(coarse).repeat_interleave(k, dim=0)
-        gain, bias = sample_coarse(maps, top.reshape(-1), left.reshape(-1), h, w).chunk(2, dim=1)
+        gain, bias = sample_coarse(maps, top.flatten(0, 1), left.flatten(0, 1), h, w).chunk(2, dim=1)
         return gain.reshape(x.shape) * x + bias.reshape(x.shape)

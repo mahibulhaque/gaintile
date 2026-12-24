@@ -22,6 +22,8 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `data/pairs` | pairing, splits, image loading | The test split comes only from the test folder. |
 | `data/leakage` | shared-background matching, leakage-checked manifest | Reads clean targets only. `leakage_report` is its report command. |
 | `data/samples` | training samples and order | Data is a function of seed and step, so resume is exact. |
+| `data/cache` | crop cache: build, check, `CachedSamples` | Same sample dictionary plus `mask`. `halo` up to 16. |
+| `bench_cache` | loading speed against training steps | Run under `torchrun` on the training machine. |
 | `loop` | `fit(cfg, build)` | Trains any `TrainingRun`. Refuses to resume if the schedule changed. |
 | `training` | the base run and its command line | A new model is another `TrainingRun` builder. |
 | `evaluation` | per-image metrics, averaged | Same code for every method. |
@@ -31,7 +33,6 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 
 | Work | Place | Change to existing code |
 | --- | --- | --- |
-| Crop cache | `data/` | New sample source with the same dictionary. |
 | Training refiners and scorer | new training modules | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, oracle, other selectors | `gains`, `selectors` | New module; additions. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
@@ -48,8 +49,13 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   (`data.leakage_threshold`), mirrored copies included. Crops, zooms and shifts are not detected.
   Training images grouped with a test image are dropped, and train, scorer and val then shrink in
   proportion.
-- **Base training crops** are at random positions, not grid tiles. Grid tiles arrive with
-  geometry, which handles the 112-row last tile.
+- **Base training crops** are grid tiles with the crop cache, fixed when it is built, and random
+  positions without it. Padded pixels of the last row are masked out of the loss.
+- **The crop cache covers the train split only.** Validation reads full images.
+- **The cached thumbnail is the 16-bit sum of each 8 x 8 block.** An 8-bit average would be
+  rounded and the base output would differ. Records are row differences compressed with zlib.
+- **Halo positions are reflected.** A cached sample with a halo passes the base the position of
+  every row and column, so y0 matches what `gather` cuts from the full-image y0.
 - **The refiner reads the unclipped `y0`**, as it will in training, where losses use unclipped
   values. The output is clipped once, after write-back, so unselected tiles equal clipped `y0`.
 - **Right edge.** Widths that are not a multiple of 128 are padded like the bottom row.

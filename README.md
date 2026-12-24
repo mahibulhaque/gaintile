@@ -5,9 +5,9 @@ Gain-supervised tile skipping for 4K image restoration. The design is in `docs/s
 **Built so far:** config, paired data, leakage-checked splits, the base network, training (mixed
 precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
 probe and paper refiners, the scorer (untrained), random and learned selection and selective
-refinement through `pipeline.restore`.
+refinement through `pipeline.restore`, the crop cache.
 **Not built:** refiner training, gain cache, oracle, scorer training, other
-selectors, crop cache, LPIPS, latency, baselines. No result on real data exists yet.
+selectors, LPIPS, latency, baselines. No result on real data exists yet.
 
 ## Run
 
@@ -31,9 +31,13 @@ On 4K-Rain13K (expects `train/{input,target}` and `test/{input,target}` under `d
 python -m gaintile.inspect_data --config configs/base.yaml --set data.root=/path
 python -m gaintile.leakage_report --config configs/base.yaml --set data.root=/path  # check the sheets
 python -m gaintile.make_splits  --config configs/base.yaml --set data.root=/path   # once, then commit
+python -m gaintile.data.cache   --config configs/base.yaml --set data.root=/path  # once
+python -m gaintile.data.cache   --config configs/base.yaml --check 20 --set data.root=/path
+torchrun --standalone --nproc_per_node=2 -m gaintile.bench_cache --config configs/base.yaml --set data.root=/path
 torchrun --standalone --nproc_per_node=2 -m gaintile.train --config configs/base.yaml --set data.root=/path
 ```
 
+Training reads the crop cache in `data.cache`; set it to empty to decode full images instead.
 Training continues from `out_dir/last.pt` if it exists, or from `--resume-from`.
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
-`notebooks/kaggle_train_base.ipynb`.
+`notebooks/kaggle_build_cache.ipynb` and `notebooks/kaggle_train_base.ipynb`.

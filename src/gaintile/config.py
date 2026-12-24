@@ -22,9 +22,15 @@ class DataConfig:
     crops_per_image: int = 8
     images_per_gpu: int = 4
     workers: int = 2  # per GPU
+    cache: str = ""  # crop cache folder that training reads; empty decodes the full images
+    cache_crops: int = 8  # grid tiles stored per image when the cache is built
+    cache_shards: int = 8
     leakage_threshold: float = 0.95  # targets this similar share a background
 
     def __post_init__(self):
+        for name in ("cache_crops", "cache_shards"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"data.{name} must be at least 1, got {getattr(self, name)}")
         if not 0 < self.leakage_threshold <= 1:
             raise ValueError(f"data.leakage_threshold must be in (0, 1], got {self.leakage_threshold}")
 

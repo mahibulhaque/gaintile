@@ -31,13 +31,15 @@ def sample_coarse(maps: torch.Tensor, top: torch.Tensor, left: torch.Tensor,
                   height: int, width: int) -> torch.Tensor:
     """Bilinearly read coarse maps over full-resolution windows.
 
-    maps: (M, C, hc, wc). top, left: (M,) full-image coordinates of each window.
+    maps: (M, C, hc, wc). top, left: (M,) full-image coordinates of each window, or
+    (M, height) and (M, width) positions of every row and column, for windows that are
+    not contiguous (reflected halos, see `crop_positions`).
     Returns (M, C, height, width). The full image is just the window at (0, 0), so a
     crop always equals the same region of the full-image result.
     """
     m, c, hc, wc = maps.shape
-    ys = top[:, None] + torch.arange(height, device=maps.device)
-    xs = left[:, None] + torch.arange(width, device=maps.device)
+    ys = top[:, None] + torch.arange(height, device=maps.device) if top.dim() == 1 else top
+    xs = left[:, None] + torch.arange(width, device=maps.device) if left.dim() == 1 else left
     y0, y1, fy = _axis(ys, hc)
     x0, x1, fx = _axis(xs, wc)
 
@@ -67,16 +69,24 @@ def _reflect(positions: torch.Tensor, size: int) -> torch.Tensor:
     return torch.where(folded < size, folded, period - folded)
 
 
+def crop_positions(tiles: torch.Tensor, height: int, width: int,
+                   halo: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """The image rows and columns each crop (core plus halo) reads, reflected past the image.
+
+    Returns (ys, xs), both (K, TILE + 2 * halo).
+    """
+    cols = tile_grid(height, width)[1]
+    offsets = torch.arange(-halo, TILE + halo, device=tiles.device)
+    return (_reflect((tiles // cols)[:, None] * TILE + offsets, height),
+            _reflect((tiles % cols)[:, None] * TILE + offsets, width))
+
+
 def gather(image: torch.Tensor, tiles: torch.Tensor, halo: int) -> torch.Tensor:
     """Cut the crops (core plus halo) of the given tiles out of a (C, H, W) image.
 
     Returns (K, C, TILE + 2 * halo, TILE + 2 * halo), reflect-padded past the image.
     """
-    height, width = image.shape[-2:]
-    cols = tile_grid(height, width)[1]
-    offsets = torch.arange(-halo, TILE + halo, device=image.device)
-    ys = _reflect((tiles // cols)[:, None] * TILE + offsets, height)
-    xs = _reflect((tiles % cols)[:, None] * TILE + offsets, width)
+    ys, xs = crop_positions(tiles, *image.shape[-2:], halo)
     return image[:, ys[:, :, None], xs[:, None, :]].movedim(1, 0)
 
 

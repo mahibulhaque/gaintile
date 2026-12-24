@@ -8,9 +8,11 @@ import torch
 
 from . import distributed
 from .config import Config, load_config
-from .data.pairs import load_split
+from .data.cache import CachedSamples, CropCache
+from .data.pairs import load_split, load_stems
 from .data.samples import TileSamples, collate
 from .evaluation import evaluate
+from .geometry import TILE
 from .loop import TrainingRun, fit
 from .losses import charbonnier
 from .models.base import Base
@@ -18,8 +20,18 @@ from .models.base import Base
 
 def base_run(cfg: Config, device: torch.device) -> TrainingRun:
     model = Base().to(device)
-    train_pairs, val_pairs = load_split(cfg.data, "train"), load_split(cfg.data, "val")
-    samples = TileSamples(train_pairs, cfg.data.crop, cfg.data.crops_per_image, cfg.train.seed)
+    val_pairs = load_split(cfg.data, "val")
+    schedule = {"crops_per_image": cfg.data.crops_per_image, "crop": cfg.data.crop}
+    if cfg.data.cache:
+        if cfg.data.crop != TILE:
+            raise ValueError(f"the crop cache holds {TILE} px tiles; data.crop is {cfg.data.crop}")
+        cache = CropCache(cfg.data.cache)
+        samples = CachedSamples(cache, load_stems(cfg.data, "train"), cfg.data.crops_per_image,
+                                cfg.train.seed)
+        schedule["cache"] = cache.identity  # other crops would change the data a resume sees
+    else:
+        samples = TileSamples(load_split(cfg.data, "train"), cfg.data.crop,
+                              cfg.data.crops_per_image, cfg.train.seed)
     if distributed.is_main() and not json.loads(Path(cfg.data.splits).read_text())["leakage_checked"]:
         print("WARNING: splits have not been checked for shared backgrounds")
 
@@ -31,9 +43,10 @@ def base_run(cfg: Config, device: torch.device) -> TrainingRun:
     return TrainingRun(
         model=model, samples=samples, batch_size=cfg.data.images_per_gpu, collate=collate,
         predict=lambda net, batch: net(batch["coarse"], batch["x"], batch["top"], batch["left"]),
-        loss=lambda y0, batch: charbonnier(y0.float(), batch["t"], cfg.train.charbonnier_eps),
+        loss=lambda y0, batch: charbonnier(y0.float(), batch["t"], cfg.train.charbonnier_eps,
+                                           batch.get("mask")),
         validate=validate,
-        schedule={"crops_per_image": cfg.data.crops_per_image, "crop": cfg.data.crop})
+        schedule=schedule)
 
 
 def train(cfg: Config, resume_from: str | None = None, stop_after: int | None = None) -> int:

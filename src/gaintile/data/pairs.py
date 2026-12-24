@@ -95,23 +95,33 @@ def make_splits(stems: list[str], sizes: dict[str, int], seed: int,
     return {"seed": seed, "leakage_checked": checked, "splits": splits}
 
 
+def load_stems(data: DataConfig, name: str) -> list[str]:
+    """The image names of a manifest split, in manifest order. Opens no image folder."""
+    return json.loads(Path(data.splits).read_text())["splits"][name]
+
+
 def load_split(data: DataConfig, name: str) -> list[Pair]:
     root = Path(data.root)
     if name == "test":
         return list_pairs(root / data.test_input, root / data.test_target)
-    manifest = json.loads(Path(data.splits).read_text())
+    stems = load_stems(data, name)
     by_stem = {p.stem: p for p in list_pairs(root / data.train_input, root / data.train_target)}
-    missing = [s for s in manifest["splits"][name] if s not in by_stem]
+    missing = [s for s in stems if s not in by_stem]
     if missing:
         raise ValueError(f"{len(missing)} images in split '{name}' are missing, e.g. {missing[:5]}")
-    return [by_stem[s] for s in manifest["splits"][name]]
+    return [by_stem[s] for s in stems]
+
+
+def load_pixels(path: Path) -> torch.Tensor:
+    """(3, H, W) RGB bytes, as stored."""
+    with Image.open(path) as image:
+        array = np.array(image.convert("RGB"))
+    return torch.from_numpy(array).permute(2, 0, 1)
 
 
 def load_image(path: Path) -> torch.Tensor:
     """(3, H, W) RGB floats in [0, 1]."""
-    with Image.open(path) as image:
-        array = np.array(image.convert("RGB"))
-    return torch.from_numpy(array).permute(2, 0, 1).float() / 255
+    return load_pixels(path).float() / 255
 
 
 def load_pair(pair: Pair) -> tuple[torch.Tensor, torch.Tensor]:

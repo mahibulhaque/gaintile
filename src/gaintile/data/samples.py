@@ -2,7 +2,8 @@
 
 Every random choice is a function of (seed, sample position), and the position is a function
 of the step. A resumed run therefore sees exactly the same data, with no random state to save.
-The crop cache (spec stage 1) replaces `TileSamples` and keeps the same sample dictionary.
+With `data.cache` set, `data.cache.CachedSamples` replaces `TileSamples`. It visits images in
+the same order and returns the same sample dictionary, plus a valid mask.
 """
 
 import numpy as np
@@ -13,17 +14,28 @@ from ..pipeline import pool_coarse
 from .pairs import Pair, load_pair
 
 
+class ImageOrder:
+    """Which image a sample position reads: a fresh permutation of all images every epoch."""
+
+    def __init__(self, images: int, seed: int):
+        self.images, self.seed = images, seed
+        self._epoch, self._order = None, None
+
+    def __call__(self, position: int) -> int:
+        epoch, i = divmod(position, self.images)
+        if epoch != self._epoch:
+            self._epoch = epoch
+            self._order = np.random.default_rng([self.seed, epoch]).permutation(self.images)
+        return int(self._order[i])
+
+
 class TileSamples(Dataset):
     def __init__(self, pairs: list[Pair], crop: int, crops_per_image: int, seed: int):
         self.pairs, self.crop, self.count, self.seed = pairs, crop, crops_per_image, seed
-        self._epoch, self._order = None, None
+        self.image_at = ImageOrder(len(pairs), seed)
 
     def __getitem__(self, position: int) -> dict:
-        epoch, i = divmod(position, len(self.pairs))
-        if epoch != self._epoch:
-            self._epoch = epoch
-            self._order = np.random.default_rng([self.seed, epoch]).permutation(len(self.pairs))
-        x, t = load_pair(self.pairs[self._order[i]])
+        x, t = load_pair(self.pairs[self.image_at(position)])
         rng = np.random.default_rng([self.seed, 1, position])
         if rng.random() < 0.5:  # horizontal flip of the whole image, so context stays aligned
             x, t = x.flip(-1), t.flip(-1)

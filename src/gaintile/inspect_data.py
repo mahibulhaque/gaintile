@@ -28,7 +28,7 @@ def _header(path):
 
 def cache_gigabytes(images: int, height: int, width: int, crops_per_image: int) -> float:
     """Upper bound (uncompressed) for the crop cache: thumbnails, 160 px inputs, 128 px targets."""
-    thumbnail = height // POOL * (width // POOL) * 3
+    thumbnail = height // POOL * (width // POOL) * 3 * 2  # 16-bit block sums, so nothing is lost
     return round(images * (thumbnail + crops_per_image * (160 * 160 + 128 * 128) * 3) / 1e9, 2)
 
 
@@ -83,8 +83,8 @@ def inspect(cfg, sample: int = 20) -> dict:
     width, height = map(int, max(report["train"]["sizes"]).split("x"))
     images = min(cfg.data.split_sizes["train"], len(pairs["train"]))
     report["crop_cache"] = {
-        "images": images, "crops_per_image": cfg.data.crops_per_image,
-        "uncompressed_gigabytes": cache_gigabytes(images, height, width, cfg.data.crops_per_image)}
+        "images": images, "crops_per_image": cfg.data.cache_crops,
+        "uncompressed_gigabytes": cache_gigabytes(images, height, width, cfg.data.cache_crops)}
     report["memory"] = measure_memory(cfg, pairs["train"])
     return report
 

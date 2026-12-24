@@ -2,7 +2,7 @@ from gaintile.inspect_data import cache_gigabytes, inspect
 
 
 def test_cache_projection_for_4k_rain13k():
-    assert cache_gigabytes(10000, 2160, 3840, 8) == 13.96
+    assert cache_gigabytes(10000, 2160, 3840, 8) == 17.85
 
 
 def test_report_covers_what_stage_0_asks(config):
