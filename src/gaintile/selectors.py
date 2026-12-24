@@ -9,7 +9,9 @@ from collections.abc import Callable
 
 import torch
 
-from .geometry import tile_grid
+from .geometry import pool_coarse, tile_grid
+from .models.base import Base
+from .models.scorer import Scorer
 
 Selector = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
 
@@ -23,5 +25,18 @@ def random_selector(seed: int) -> Selector:
         # One 32-bit value: the CPU generator ignores the higher bits of a seed.
         generator = torch.Generator().manual_seed(zlib.crc32(sample, seed))
         return torch.rand(rows * cols, generator=generator).to(x.device)
+
+    return select
+
+
+def learned_selector(base: Base, scorer: Scorer) -> Selector:
+    """The scorer's score for every tile. `base` must be the one the pipeline runs.
+
+    A selector sees only `(x, y0)`, so the base trunk runs again here on the thumbnail.
+    """
+
+    def select(x, y0):
+        local, pooled = base.features(pool_coarse(x))
+        return scorer(scorer.tile_inputs(local, pooled, x))[0]
 
     return select

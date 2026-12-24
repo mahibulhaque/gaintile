@@ -18,7 +18,7 @@ from .data.samples import TileSamples, collate
 from .loop import StepBatches
 from .losses import charbonnier
 from .models.base import Base
-from .pipeline import POOL
+from .geometry import POOL
 
 
 def _header(path):

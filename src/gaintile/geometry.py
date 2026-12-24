@@ -7,9 +7,17 @@ size is not a multiple of `TILE`, the last row or column is partly padding.
 import math
 
 import torch
+import torch.nn.functional as F
 
 POOL = 8  # the base sees the image average-pooled by this factor
 TILE = 128  # core size
+
+
+def pool_coarse(x: torch.Tensor) -> torch.Tensor:
+    """The whole-image thumbnail the base reads: (B, C, H, W) average-pooled by `POOL`."""
+    if x.shape[-2] % POOL or x.shape[-1] % POOL:
+        raise ValueError(f"Image size {tuple(x.shape[-2:])} is not divisible by {POOL}")
+    return F.avg_pool2d(x, POOL)
 
 
 def _axis(positions: torch.Tensor, size: int):

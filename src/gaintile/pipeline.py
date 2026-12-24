@@ -6,9 +6,8 @@ Without a budget only the base runs, which is the spec's K = 0 case.
 from dataclasses import dataclass
 
 import torch
-import torch.nn.functional as F
 
-from .geometry import POOL, TILE, gather, taper_weights, tile_grid, write_back
+from .geometry import TILE, gather, pool_coarse, taper_weights, tile_grid, write_back
 from .selectors import Selector
 
 
@@ -18,12 +17,6 @@ class Restoration:
     output: torch.Tensor    # clipped final output, (1, 3, H, W)
     selected: torch.Tensor  # indices of refined tiles, highest score first
     scores: torch.Tensor | None = None  # one per tile, if a selector ran
-
-
-def pool_coarse(x: torch.Tensor) -> torch.Tensor:
-    if x.shape[-2] % POOL or x.shape[-1] % POOL:
-        raise ValueError(f"Image size {tuple(x.shape[-2:])} is not divisible by {POOL}")
-    return F.avg_pool2d(x, POOL)
 
 
 @torch.no_grad()
