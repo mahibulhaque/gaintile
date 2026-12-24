@@ -1,0 +1,16 @@
+# A few CPU minutes on fake data. Checks the code, says nothing about the research.
+name: smoke
+out_dir: runs/smoke
+data:
+  root: datasets/smoke
+  splits: runs/smoke/splits.json
+  split_sizes: {train: 12, scorer: 4, val: 4}
+  crops_per_image: 4
+  images_per_gpu: 2
+  workers: 0
+train:
+  steps: 100
+  lr: 2e-3
+  log_every: 20
+  val_every: 50
+  val_images: 4

@@ -1,0 +1,79 @@
+"""One YAML file per experiment, loaded into typed dataclasses. Unknown keys are errors."""
+
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
+from typing import get_type_hints
+
+import yaml
+
+
+@dataclass
+class DataConfig:
+    root: str = "datasets/4K-Rain13K"
+    train_input: str = "train/input"
+    train_target: str = "train/target"
+    test_input: str = "test/input"
+    test_target: str = "test/target"
+    splits: str = "splits/4krain13k.json"
+    split_sizes: dict = field(default_factory=lambda: {"train": 10000, "scorer": 2000, "val": 500})
+    crop: int = 128
+    crops_per_image: int = 8
+    images_per_gpu: int = 4
+    workers: int = 2  # per GPU
+
+
+@dataclass
+class TrainConfig:
+    steps: int = 20000
+    lr: float = 2e-4
+    min_lr: float = 1e-6
+    weight_decay: float = 0.01
+    charbonnier_eps: float = 1e-3
+    seed: int = 0
+    amp: bool = True
+    log_every: int = 50
+    val_every: int = 1000
+    val_images: int = 50
+    checkpoint_minutes: float = 20.0
+    max_hours: float = 0.0  # 0 = no limit
+
+
+@dataclass
+class Config:
+    name: str = "base"
+    out_dir: str = "runs/base"
+    data: DataConfig = field(default_factory=DataConfig)
+    train: TrainConfig = field(default_factory=TrainConfig)
+
+
+def _build(cls, values: dict, where: str):
+    hints = get_type_hints(cls)
+    unknown = set(values) - {f.name for f in fields(cls)}
+    if unknown:
+        raise ValueError(f"Unknown config keys in {where}: {sorted(unknown)}")
+    kwargs = {}
+    for key, value in values.items():
+        kind = hints[key]
+        if is_dataclass(kind):
+            value = _build(kind, value or {}, f"{where}.{key}")
+        elif kind in (int, float):
+            value = kind(value)  # PyYAML reads "2e-4" as a string
+        kwargs[key] = value
+    return cls(**kwargs)
+
+
+def load_config(path: str, overrides: list[str] | None = None) -> Config:
+    """Load `path`, then apply overrides such as `train.steps=100`."""
+    with open(path) as handle:
+        values = yaml.safe_load(handle) or {}
+    for item in overrides or []:
+        dotted, _, raw = item.partition("=")
+        *parents, leaf = dotted.split(".")
+        node = values
+        for parent in parents:
+            node = node.setdefault(parent, {})
+        node[leaf] = yaml.safe_load(raw)
+    return _build(Config, values, "config")
+
+
+def to_dict(cfg: Config) -> dict:
+    return asdict(cfg)

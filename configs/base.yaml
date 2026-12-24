@@ -1,0 +1,19 @@
+# Spec stage 3: train the base on 4K-Rain13K with two T4s.
+name: base
+out_dir: runs/base
+data:
+  root: datasets/4K-Rain13K
+  splits: splits/4krain13k.json
+  split_sizes: {train: 10000, scorer: 2000, val: 500}
+  crop: 128
+  crops_per_image: 8
+  images_per_gpu: 4   # 32 tiles per GPU
+  workers: 2          # Kaggle has 4 CPU cores
+train:
+  steps: 20000
+  lr: 2e-4
+  min_lr: 1e-6
+  val_every: 2000
+  val_images: 50
+  checkpoint_minutes: 20
+  max_hours: 11.0     # stop cleanly before the session limit
