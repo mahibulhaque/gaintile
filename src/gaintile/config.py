@@ -6,6 +6,7 @@ from typing import get_type_hints
 import yaml
 
 SCORER_INPUTS = ("coarse", "coarse_stats")
+REFINERS = ("probe", "paper")
 
 
 @dataclass
@@ -57,6 +58,7 @@ class Config:
     name: str = "base"
     out_dir: str = "runs/base"
     scorer_inputs: str = "coarse"  # or coarse_stats: adds full-resolution luminance statistics
+    refiner: str = "probe"  # or paper: the 0.3M-parameter model
     data: DataConfig = field(default_factory=DataConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
     refine: RefineConfig = field(default_factory=RefineConfig)
@@ -65,6 +67,8 @@ class Config:
         if self.scorer_inputs not in SCORER_INPUTS:
             raise ValueError(f"scorer_inputs must be one of {SCORER_INPUTS}, "
                              f"got {self.scorer_inputs!r}")
+        if self.refiner not in REFINERS:
+            raise ValueError(f"refiner must be one of {REFINERS}, got {self.refiner!r}")
 
 
 def _build(cls, values: dict, where: str):

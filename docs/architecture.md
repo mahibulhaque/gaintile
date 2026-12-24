@@ -15,7 +15,8 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `pipeline` | `restore(base, x, refiner, selector, budget)` | Full image in, `Restoration` out. The main test seam. |
 | `geometry` | thumbnail pooling, coarse-map sampling, tiles, gather, taper, write-back | A crop reads exactly what the full image reads there. Padding is reflected and never written back. |
 | `selectors` | `random` and `learned` selection | A selector maps `(x, y0)` to one score per tile. |
-| `models/refiner` | the 3,651-parameter probe | Takes `x` and `y0` crops, returns a residual; `halo` sizes the crop. |
+| `models/refiner` | the 3,651-parameter probe and the 299,004-parameter paper refiner | `build_refiner(name)`. Takes `x` and `y0` crops, returns a residual; `halo` sizes the crop. |
+| `complexity` | multiply-adds of convolutions | `conv_multiply_adds(model, input_shape)`. |
 | `models/scorer` | the 1,201-parameter scorer (1,297 with `coarse_stats`) | `tile_inputs` builds one row per tile from `Base.features` and the image; calling it scores rows. |
 | `models/base` | the 3,486-parameter base | Takes the pooled whole image plus crops and positions. |
 | `data/pairs` | pairing, splits, image loading | The test split comes only from the test folder. |
@@ -30,7 +31,6 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | Work | Place | Change to existing code |
 | --- | --- | --- |
 | Crop cache, leakage groups | `data/` | New sample source with the same dictionary; grouped `make_splits`. |
-| Paper refiner | `models/refiner` | Another module with its own `halo`. |
 | Training refiners and scorer | new training modules | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, oracle, other selectors | `gains`, `selectors` | New module; additions. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
@@ -52,6 +52,21 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   difference belongs to the tile of its left or top pixel. The statistics are not normalised.
 - **Learned selection runs the base trunk a second time**, because a selector sees only
   `(x, y0)`. Latency measurements include that cost.
+- **The paper refiner accepts only 160 x 160 crops.** Its channel attention pools over the crop,
+  so training and inference must match. Refiner training must cut its crops with
+  `geometry.gather(..., refiner.halo)`, as the pipeline does. A full-frame pass for the latency
+  comparison would need this check relaxed.
+- **`refiner`** is read by the caller, which passes `build_refiner(cfg.refiner)` to `restore`.
+  No command line builds one yet.
+- **Multiply-adds, measured against the spec's hand calculation** (convolutions only):
+
+  | Refiner | Per tile | 510 tiles | 255 tiles |
+  | --- | --- | --- | --- |
+  | Probe | 73,156,608 (spec 73 million) | 37.31 billion (37) | 18.65 billion (19) |
+  | Paper | 1,603,620,864 (spec 1.6 billion) | 817.85 billion (818) | 408.92 billion (409) |
+
+  The paper refiner's gates, attention product and residual scales add about 25 million
+  elementwise multiplies per tile, and LayerNorm adds more. Neither is counted.
 - **`scorer_inputs`** is passed to `Scorer` by its caller. No command line builds one yet.
 - **Random selection** is a function of (seed, image), so evaluation order and GPU count do not
   change it.

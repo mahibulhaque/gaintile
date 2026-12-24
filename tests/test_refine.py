@@ -4,21 +4,58 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from gaintile.config import load_config
+from gaintile.complexity import conv_multiply_adds
+from gaintile.config import REFINERS, load_config
 from gaintile.geometry import gather, valid_mask
 from gaintile.models.base import Base
-from gaintile.models.refiner import ProbeRefiner
+from gaintile.models.refiner import ProbeRefiner, build_refiner
 from gaintile.pipeline import restore
 from gaintile.selectors import random_selector
 
 
+def parameters(module):
+    return sum(p.numel() for p in module.parameters())
+
+
 def test_probe_has_3651_parameters():
-    assert sum(p.numel() for p in ProbeRefiner().parameters()) == 3651
+    assert parameters(ProbeRefiner()) == 3651
 
 
-def test_fresh_refiner_leaves_the_image_unchanged():
+def test_paper_refiner_matches_the_spec(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("name: test\n")
+    refiner = build_refiner(load_config(str(path), ["refiner=paper"]).refiner)
+    assert parameters(refiner) == 299004
+    assert parameters(refiner.stem) == 10416
+    assert [parameters(block) for block in refiner.blocks] == [17712] * 16
+    assert parameters(refiner.head) == 5196
+    assert refiner.halo == 16
+    assert refiner(torch.rand(2, 6, 160, 160)).shape == (2, 3, 160, 160)
+
+
+@pytest.mark.parametrize("size, side, per_tile, all_tiles, half", [
+    ("probe", 144, 73e6, 37e9, 19e9),
+    ("paper", 160, 1.6e9, 818e9, 409e9)])
+def test_multiply_adds_agree_with_the_spec(size, side, per_tile, all_tiles, half):
+    measured = conv_multiply_adds(build_refiner(size), (1, 6, side, side))
+    # The spec rounds its hand calculation to about two figures.
+    assert measured == pytest.approx(per_tile, rel=0.01)
+    assert measured * 510 == pytest.approx(all_tiles, rel=0.02)
+    assert measured * 255 == pytest.approx(half, rel=0.02)
+
+
+def test_config_selects_the_refiner(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("name: test\n")
+    assert isinstance(build_refiner(load_config(str(path)).refiner), ProbeRefiner)
+    with pytest.raises(ValueError, match="refiner"):
+        load_config(str(path), ["refiner=large"])
+
+
+@pytest.mark.parametrize("size", REFINERS)
+def test_fresh_refiner_leaves_the_image_unchanged(size):
     x = torch.rand(1, 3, 256, 384)
-    result = restore(Base(), x, ProbeRefiner(), random_selector(0), budget=1.0)
+    result = restore(Base(), x, build_refiner(size), random_selector(0), budget=1.0)
     torch.testing.assert_close(result.output, x)
     assert sorted(result.selected.tolist()) == list(range(6))
     assert result.scores.shape == (6,)
@@ -173,6 +210,37 @@ def test_chunk_size_does_not_change_the_result():
     x = torch.rand(1, 3, 256, 384)
     one, many = (restore(base, x, refiner, random_selector(0), 1.0, chunk_size=n) for n in (1, 32))
     torch.testing.assert_close(one.output, many.output)
+
+
+def perturbed_paper():
+    """A paper refiner whose blocks and head all act, and a base that is not the identity."""
+    base, _ = perturbed()
+    refiner = build_refiner("paper")
+    torch.nn.init.normal_(refiner.head.weight, std=0.05)
+    for block in refiner.blocks:
+        torch.nn.init.constant_(block.scale1, 0.1)
+        torch.nn.init.constant_(block.scale2, 0.1)
+    return base, refiner
+
+
+def test_paper_refiner_goes_through_the_same_routing():
+    """Halo 16 crops, and each tile's result does not depend on which others are refined."""
+    base, refiner = perturbed_paper()
+    seen = []
+    refiner.register_forward_pre_hook(lambda module, args: seen.append(args[0].shape))
+    x = torch.rand(1, 3, 256, 384)
+    every = restore(base, x, refiner, pick(), budget=1.0, chunk_size=4)
+    assert [tuple(shape) for shape in seen] == [(4, 6, 160, 160), (2, 6, 160, 160)]
+    alone = restore(base, x, refiner, pick(4), budget=1 / 6)
+    core = (..., slice(128, 256), slice(128, 256))  # tile 4: row 1, column 1
+    torch.testing.assert_close(alone.output[core], every.output[core])
+    assert not torch.allclose(alone.output[core], alone.y0[core])
+
+
+@pytest.mark.parametrize("size", [144, 192])
+def test_paper_refiner_rejects_another_crop_size(size):
+    with pytest.raises(ValueError, match="160 x 160"):
+        build_refiner("paper")(torch.rand(1, 6, size, size))
 
 
 def test_random_selection_depends_on_seed_and_image_only():

@@ -4,9 +4,9 @@ Gain-supervised tile skipping for 4K image restoration. The design is in `docs/s
 
 **Built so far:** config, paired data and saved splits, the base network, training (mixed
 precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
-probe refiner, the scorer (untrained), random and learned selection and selective refinement
-through `pipeline.restore`.
-**Not built:** refiner training, paper refiner, gain cache, oracle, scorer training, other
+probe and paper refiners, the scorer (untrained), random and learned selection and selective
+refinement through `pipeline.restore`.
+**Not built:** refiner training, gain cache, oracle, scorer training, other
 selectors, crop cache, LPIPS, latency, baselines. No result on real data exists yet.
 
 ## Run
@@ -21,6 +21,9 @@ python -m gaintile.make_splits --config configs/smoke.yaml
 python -m gaintile.train       --config configs/smoke.yaml
 python -m gaintile.evaluate    --config configs/smoke.yaml --checkpoint runs/smoke/best.pt
 ```
+
+`python -m gaintile.complexity` prints the multiply-adds of both refiners. `refiner: probe | paper`
+in a config names the size.
 
 On 4K-Rain13K (expects `train/{input,target}` and `test/{input,target}` under `data.root`):
 
