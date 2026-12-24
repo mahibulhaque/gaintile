@@ -22,6 +22,11 @@ class DataConfig:
     crops_per_image: int = 8
     images_per_gpu: int = 4
     workers: int = 2  # per GPU
+    leakage_threshold: float = 0.95  # targets this similar share a background
+
+    def __post_init__(self):
+        if not 0 < self.leakage_threshold <= 1:
+            raise ValueError(f"data.leakage_threshold must be in (0, 1], got {self.leakage_threshold}")
 
 
 @dataclass

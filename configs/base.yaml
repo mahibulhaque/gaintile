@@ -4,7 +4,8 @@ out_dir: runs/base
 data:
   root: datasets/4K-Rain13K
   splits: splits/4krain13k.json
-  split_sizes: {train: 10000, scorer: 2000, val: 500}
+  split_sizes: {train: 10000, scorer: 2000, val: 500}   # shrink if images are dropped
+  leakage_threshold: 0.95   # check the example sheets before committing the manifest
   crop: 128
   crops_per_image: 8
   images_per_gpu: 4   # 32 tiles per GPU

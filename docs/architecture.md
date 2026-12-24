@@ -20,6 +20,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `models/scorer` | the 1,201-parameter scorer (1,297 with `coarse_stats`) | `tile_inputs` builds one row per tile from `Base.features` and the image; calling it scores rows. |
 | `models/base` | the 3,486-parameter base | Takes the pooled whole image plus crops and positions. |
 | `data/pairs` | pairing, splits, image loading | The test split comes only from the test folder. |
+| `data/leakage` | shared-background matching, leakage-checked manifest | Reads clean targets only. `leakage_report` is its report command. |
 | `data/samples` | training samples and order | Data is a function of seed and step, so resume is exact. |
 | `loop` | `fit(cfg, build)` | Trains any `TrainingRun`. Refuses to resume if the schedule changed. |
 | `training` | the base run and its command line | A new model is another `TrainingRun` builder. |
@@ -30,7 +31,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 
 | Work | Place | Change to existing code |
 | --- | --- | --- |
-| Crop cache, leakage groups | `data/` | New sample source with the same dictionary; grouped `make_splits`. |
+| Crop cache | `data/` | New sample source with the same dictionary. |
 | Training refiners and scorer | new training modules | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, oracle, other selectors | `gains`, `selectors` | New module; additions. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
@@ -43,6 +44,10 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 - **Metric colour space (the spec asked to check).** The official 4K-Rain13K script defaults
   to the Y channel, 8-bit, with a 4-pixel border crop. `psnr_y` and `ssim_y` were compared with
   it on random images and matched to six decimals. Report these and `psnr_rgb`.
+- **Shared backgrounds** are matched on the clean targets by thumbnail correlation
+  (`data.leakage_threshold`), mirrored copies included. Crops, zooms and shifts are not detected.
+  Training images grouped with a test image are dropped, and train, scorer and val then shrink in
+  proportion.
 - **Base training crops** are at random positions, not grid tiles. Grid tiles arrive with
   geometry, which handles the 112-row last tile.
 - **The refiner reads the unclipped `y0`**, as it will in training, where losses use unclipped

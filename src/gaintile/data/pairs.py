@@ -46,18 +46,53 @@ def list_pairs(input_dir: Path, target_dir: Path) -> list[Pair]:
     return [Pair(stem, inputs[stem], targets[stem]) for stem in inputs]
 
 
-def make_splits(stems: list[str], sizes: dict[str, int], seed: int) -> dict:
-    """Seeded random split. It does NOT check for shared backgrounds (spec stage 1)."""
+def _shrink(sizes: dict[str, int], available: int) -> dict[str, int]:
+    """Scale the split sizes down to `available` images, keeping their proportions."""
+    exact = {name: size * available / sum(sizes.values()) for name, size in sizes.items()}
+    shrunk = {name: int(value) for name, value in exact.items()}
+    largest_remainders = sorted(sizes, key=lambda name: shrunk[name] - exact[name])
+    for name in largest_remainders[:available - sum(shrunk.values())]:
+        shrunk[name] += 1
+    return shrunk
+
+
+def make_splits(stems: list[str], sizes: dict[str, int], seed: int,
+                groups: list[list[str]] | None = None, dropped: int = 0) -> dict:
+    """Seeded random split that never divides a group.
+
+    `groups` partitions `stems` into images that share a background (see `data.leakage`).
+    Without it every image stands alone and the manifest is marked as not leakage-checked.
+    `dropped` counts images removed for sharing a background with test; the sizes shrink
+    proportionally when too few images remain because of them.
+    """
     needed = sum(sizes.values())
+    if needed > len(stems) + dropped:
+        raise ValueError(f"Splits need {needed} images but only {len(stems) + dropped} exist")
     if needed > len(stems):
-        raise ValueError(f"Splits need {needed} images but only {len(stems)} exist")
-    order = np.random.default_rng(seed).permutation(len(stems))
-    shuffled = [sorted(stems)[i] for i in order]
-    splits, start = {}, 0
-    for name, size in sizes.items():
-        splits[name] = shuffled[start:start + size]
-        start += size
-    return {"seed": seed, "leakage_checked": False, "splits": splits}
+        sizes = _shrink(sizes, len(stems))
+    checked = groups is not None
+    groups = sorted(sorted(g) for g in (groups if checked else [[s] for s in stems]))
+
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(groups))
+    names = list(sizes)
+    splits = {name: [] for name in names}
+    # Largest groups first, while there is still room for them; single images fill the rest.
+    for members in sorted((groups[i] for i in order), key=len, reverse=True):
+        room = np.array([sizes[name] - len(splits[name]) for name in names], dtype=float)
+        if room.max() <= 0:
+            break
+        weights = np.where(room >= len(members), room, 0.0)
+        pick = rng.choice(len(names), p=weights / weights.sum()) if weights.any() else room.argmax()
+        splits[names[pick]] += members
+
+    empty = [name for name in names if sizes[name] and not splits[name]]
+    if empty:
+        raise ValueError(f"No images left for splits {empty}; check the size of the largest group")
+    # Validation reads the first images of its list, so group members must not sit together.
+    splits = {name: [chosen[i] for i in rng.permutation(len(chosen))]
+              for name, chosen in splits.items()}
+    return {"seed": seed, "leakage_checked": checked, "splits": splits}
 
 
 def load_split(data: DataConfig, name: str) -> list[Pair]:

@@ -2,7 +2,7 @@
 
 Gain-supervised tile skipping for 4K image restoration. The design is in `docs/spec.md`.
 
-**Built so far:** config, paired data and saved splits, the base network, training (mixed
+**Built so far:** config, paired data, leakage-checked splits, the base network, training (mixed
 precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
 probe and paper refiners, the scorer (untrained), random and learned selection and selective
 refinement through `pipeline.restore`.
@@ -29,9 +29,11 @@ On 4K-Rain13K (expects `train/{input,target}` and `test/{input,target}` under `d
 
 ```bash
 python -m gaintile.inspect_data --config configs/base.yaml --set data.root=/path
+python -m gaintile.leakage_report --config configs/base.yaml --set data.root=/path  # check the sheets
 python -m gaintile.make_splits  --config configs/base.yaml --set data.root=/path   # once, then commit
 torchrun --standalone --nproc_per_node=2 -m gaintile.train --config configs/base.yaml --set data.root=/path
 ```
 
 Training continues from `out_dir/last.pt` if it exists, or from `--resume-from`.
-On Kaggle, use `notebooks/kaggle_train_base.ipynb`.
+On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
+`notebooks/kaggle_train_base.ipynb`.

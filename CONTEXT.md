@@ -11,6 +11,7 @@ Use these words in code, tickets and commit messages.
 - **Gain (g_i)**: drop in squared error from refining tile i. Can be negative.
 - **Budget**: fraction of tiles refined. **K**: the tile count it gives.
 - **Oracle**: selection by true gain.
+- **Shared background**: pairs whose clean targets are the same picture. Such a group stays in one split.
 - **Pipeline**: image in, restored image, selected tiles and scores out. The main test seam.
 - **Training run**: model, data, loss and validation handed to the shared loop. Not a spec **stage** (0 to 8).
 - **Gate**: a pass/fail condition in the spec that decides whether to continue.
