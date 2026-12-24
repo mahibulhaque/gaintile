@@ -38,11 +38,25 @@ class TrainConfig:
 
 
 @dataclass
+class RefineConfig:
+    taper: int = 8        # ramp in pixels on internal tile edges; the spec compares 0, 4 and 8
+    chunk_size: int = 32  # crops per refiner call
+
+    def __post_init__(self):
+        self.taper, self.chunk_size = int(self.taper), int(self.chunk_size)
+        if not 0 <= self.taper <= 64:
+            raise ValueError(f"refine.taper must be between 0 and 64, got {self.taper}")
+        if self.chunk_size < 1:
+            raise ValueError(f"refine.chunk_size must be at least 1, got {self.chunk_size}")
+
+
+@dataclass
 class Config:
     name: str = "base"
     out_dir: str = "runs/base"
     data: DataConfig = field(default_factory=DataConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
+    refine: RefineConfig = field(default_factory=RefineConfig)
 
 
 def _build(cls, values: dict, where: str):

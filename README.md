@@ -3,9 +3,10 @@
 Gain-supervised tile skipping for 4K image restoration. The design is in `docs/spec.md`.
 
 **Built so far:** config, paired data and saved splits, the base network, training (mixed
-precision, two GPUs, resume, time limit), evaluation and data inspection.
-**Not built:** tile geometry, refiners, gain cache, oracle, scorer, selectors, crop cache,
-LPIPS, latency, baselines. No result on real data exists yet.
+precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
+probe refiner, random selection and selective refinement through `pipeline.restore`.
+**Not built:** refiner training, paper refiner, gain cache, oracle, scorer, other selectors,
+crop cache, LPIPS, latency, baselines. No result on real data exists yet.
 
 ## Run
 

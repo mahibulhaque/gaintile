@@ -9,7 +9,9 @@ from ..geometry import sample_coarse
 WIDTH = 24
 
 
-class _Block(nn.Module):
+class ResidualBlock(nn.Module):
+    """Depthwise 3x3, SiLU, 1x1, plus the input. The probe refiner uses it too."""
+
     def __init__(self):
         super().__init__()
         self.depthwise = nn.Conv2d(WIDTH, WIDTH, 3, padding=1, groups=WIDTH)
@@ -23,7 +25,7 @@ class Base(nn.Module):
     def __init__(self):
         super().__init__()
         self.stem = nn.Conv2d(3, WIDTH, 3, padding=1)
-        self.blocks = nn.Sequential(_Block(), _Block(), _Block())
+        self.blocks = nn.Sequential(ResidualBlock(), ResidualBlock(), ResidualBlock())
         self.head = nn.Conv2d(2 * WIDTH, 6, 1)
         nn.init.zeros_(self.head.weight)  # fresh weights give the identity
         nn.init.zeros_(self.head.bias)

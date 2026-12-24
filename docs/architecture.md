@@ -5,15 +5,17 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
                 │                             │
                 └──────> evaluation <─────────┘
                              │
-                          pipeline ──> models.base ──> geometry
-                             │
+                          pipeline ──> geometry <── models.base
+                             │    └──> selectors
                           metrics
 ```
 
 | Module | Holds | What callers need to know |
 | --- | --- | --- |
-| `pipeline` | `restore(base, x)` | Full image in, `Restoration` out. The main test seam. |
-| `geometry` | coarse-map sampling | A crop reads exactly what the full image reads there. |
+| `pipeline` | `restore(base, x, refiner, selector, budget)` | Full image in, `Restoration` out. The main test seam. |
+| `geometry` | coarse-map sampling, tiles, gather, taper, write-back | A crop reads exactly what the full image reads there. Padding is reflected and never written back. |
+| `selectors` | `random` selection | A selector maps `(x, y0)` to one score per tile. |
+| `models/refiner` | the 3,651-parameter probe | Takes `x` and `y0` crops, returns a residual; `halo` sizes the crop. |
 | `models/base` | the 3,486-parameter base | Takes the pooled whole image plus crops and positions. |
 | `data/pairs` | pairing, splits, image loading | The test split comes only from the test folder. |
 | `data/samples` | training samples and order | Data is a function of seed and step, so resume is exact. |
@@ -27,10 +29,9 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | Work | Place | Change to existing code |
 | --- | --- | --- |
 | Crop cache, leakage groups | `data/` | New sample source with the same dictionary; grouped `make_splits`. |
-| Tiling, gather, taper, write-back | `geometry` | Additions. |
-| Refiners | `models/refiner` | `restore` gains a selector and a budget. |
+| Paper refiner | `models/refiner` | Another module with its own `halo`. |
 | Training refiners and scorer | new training modules | Build a `TrainingRun` and pass it to `loop.fit`. |
-| Gain cache, oracle, selectors | `gains`, `selectors` | New modules. |
+| Gain cache, oracle, other selectors | `gains`, `selectors` | New module; additions. |
 | Scorer | `models/scorer` | Uses `Base.features`. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
 
@@ -44,5 +45,12 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   it on random images and matched to six decimals. Report these and `psnr_rgb`.
 - **Base training crops** are at random positions, not grid tiles. Grid tiles arrive with
   geometry, which handles the 112-row last tile.
+- **The refiner reads the unclipped `y0`**, as it will in training, where losses use unclipped
+  values. The output is clipped once, after write-back, so unselected tiles equal clipped `y0`.
+- **Right edge.** Widths that are not a multiple of 128 are padded like the bottom row.
+- **Random selection** is a function of (seed, image), so evaluation order and GPU count do not
+  change it.
+- **`refine.taper` and `refine.chunk_size`** are passed to `restore` by its caller. No command
+  line refines yet.
 - **No random state in checkpoints.** Nothing random is carried between steps.
 - **Weight decay** is PyTorch's AdamW default, 0.01. The spec does not set one.
