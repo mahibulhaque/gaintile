@@ -40,21 +40,6 @@ class TileSamples(Dataset):
                 "top": torch.from_numpy(top), "left": torch.from_numpy(left)}
 
 
-class StepBatches:
-    """Batch sampler yielding this rank's sample positions for each remaining step."""
-
-    def __init__(self, batch: int, rank: int, world: int, start: int, steps: int):
-        self.batch, self.rank, self.world, self.start, self.steps = batch, rank, world, start, steps
-
-    def __iter__(self):
-        for step in range(self.start, self.steps):
-            first = (step * self.world + self.rank) * self.batch
-            yield list(range(first, first + self.batch))
-
-    def __len__(self):
-        return self.steps - self.start
-
-
 def collate(samples: list[dict]) -> dict:
     shapes = {tuple(s["coarse"].shape) for s in samples}
     if len(shapes) > 1:

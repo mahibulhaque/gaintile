@@ -12,6 +12,7 @@ Use these words in code, tickets and commit messages.
 - **Budget**: fraction of tiles refined. **K**: the tile count it gives.
 - **Oracle**: selection by true gain.
 - **Pipeline**: image in, restored image, selected tiles and scores out. The main test seam.
+- **Training run**: model, data, loss and validation handed to the shared loop. Not a spec **stage** (0 to 8).
 - **Gate**: a pass/fail condition in the spec that decides whether to continue.
 
 "Gain" also names the base's multiplicative map. Write "gain map" for that one.

@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-config ──> data.pairs ──> data.samples ──> training ──> checkpoint
+config ──> data.pairs ──> data.samples ──> training ──> loop ──> checkpoint
                 │                             │
                 └──────> evaluation <─────────┘
                              │
@@ -17,7 +17,8 @@ config ──> data.pairs ──> data.samples ──> training ──> checkpoi
 | `models/base` | the 3,486-parameter base | Takes the pooled whole image plus crops and positions. |
 | `data/pairs` | pairing, splits, image loading | The test split comes only from the test folder. |
 | `data/samples` | training samples and order | Data is a function of seed and step, so resume is exact. |
-| `training` | the loop | Refuses to resume if the schedule changed. |
+| `loop` | `fit(cfg, build)` | Trains any `TrainingRun`. Refuses to resume if the schedule changed. |
+| `training` | the base run and its command line | A new model is another `TrainingRun` builder. |
 | `evaluation` | per-image metrics, averaged | Same code for every method. |
 | `metrics` | PSNR, SSIM | `psnr_rgb` for gates, `*_y` for published comparisons. |
 
@@ -28,7 +29,7 @@ config ──> data.pairs ──> data.samples ──> training ──> checkpoi
 | Crop cache, leakage groups | `data/` | New sample source with the same dictionary; grouped `make_splits`. |
 | Tiling, gather, taper, write-back | `geometry` | Additions. |
 | Refiners | `models/refiner` | `restore` gains a selector and a budget. |
-| Training refiners and scorer | `training` | Split out the loop from the base-specific step when the second stage arrives. |
+| Training refiners and scorer | new training modules | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, oracle, selectors | `gains`, `selectors` | New modules. |
 | Scorer | `models/scorer` | Uses `Base.features`. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |

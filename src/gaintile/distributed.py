@@ -19,6 +19,10 @@ def setup() -> tuple[int, int, torch.device]:
     return rank, world, device
 
 
+def is_main() -> bool:
+    return int(os.environ.get("RANK", 0)) == 0
+
+
 def total(values: torch.Tensor) -> torch.Tensor:
     if dist.is_initialized():
         dist.all_reduce(values)

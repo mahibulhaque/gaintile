@@ -2,7 +2,8 @@ import pytest
 import torch
 
 from gaintile.data.pairs import list_pairs, load_split, make_splits
-from gaintile.data.samples import StepBatches, TileSamples
+from gaintile.data.samples import TileSamples
+from gaintile.loop import StepBatches
 
 
 def test_splits_are_disjoint_and_reproducible():
