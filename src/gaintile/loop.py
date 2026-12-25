@@ -2,6 +2,7 @@
 validation, checkpoints and logging. What is being trained comes in as a `TrainingRun`."""
 
 import json
+import shutil
 import subprocess
 import time
 from collections.abc import Callable
@@ -52,6 +53,27 @@ def _commit() -> str:
         return "unknown"
 
 
+def _carry_over(source: Path, out: Path, step: int, best: float) -> None:
+    """Bring `best.pt` and the log along when resuming from another folder.
+
+    On Kaggle the earlier session's output is attached read-only, and only what is written to
+    this session's folder is kept. `best.pt` is rewritten only when validation improves.
+    """
+    folder = source.parent
+    if folder.resolve() == out.resolve():
+        return
+    if best > float("-inf"):
+        if not (folder / "best.pt").exists():
+            raise FileNotFoundError(f"{folder / 'best.pt'} not found: resume from a folder that "
+                                    f"holds both {source.name} and best.pt")
+        shutil.copyfile(folder / "best.pt", out / "best.pt")  # copyfile: stays writable
+    log, kept = folder / "metrics.jsonl", out / "metrics.jsonl"
+    if log.exists() and not kept.exists():
+        # Steps logged after the checkpoint was written will run again.
+        kept.write_text("".join(line for line in log.read_text().splitlines(keepends=True)
+                                if json.loads(line)["step"] <= step))
+
+
 def fit(cfg: Config, build: Callable[[torch.device], TrainingRun],
         resume_from: str | None = None, stop_after: int | None = None) -> int:
     """Run until `train.steps`, the time limit, or `stop_after`. Return the step reached.
@@ -92,6 +114,8 @@ def fit(cfg: Config, build: Callable[[torch.device], TrainingRun],
         scheduler.load_state_dict(state["scheduler"])
         scaler.load_state_dict(state["scaler"])
         step, best = state["step"], state["best"]
+        if rank == 0:
+            _carry_over(Path(source), out, step, best)
 
     wrapped = DistributedDataParallel(model) if world > 1 else model
     batches = StepBatches(run.batch_size, rank, world, step, cfg.train.steps)
@@ -155,4 +179,5 @@ def fit(cfg: Config, build: Callable[[torch.device], TrainingRun],
             break
 
     save(last)
+    distributed.barrier()
     return step

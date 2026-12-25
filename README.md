@@ -39,5 +39,13 @@ torchrun --standalone --nproc_per_node=2 -m gaintile.train --config configs/base
 
 Training reads the crop cache in `data.cache`; set it to empty to decode full images instead.
 Training continues from `out_dir/last.pt` if it exists, or from `--resume-from`.
+Resuming from another folder also copies its `best.pt` and log.
+Before a long run, `gaintile.preflight` checks resume on the training machine and projects the GPU
+hours:
+
+```bash
+torchrun --standalone --nproc_per_node=2 -m gaintile.preflight --config configs/base.yaml --set data.root=/path
+```
+
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
 `notebooks/kaggle_build_cache.ipynb` and `notebooks/kaggle_train_base.ipynb`.

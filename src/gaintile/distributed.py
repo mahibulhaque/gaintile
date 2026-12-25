@@ -23,6 +23,12 @@ def is_main() -> bool:
     return int(os.environ.get("RANK", 0)) == 0
 
 
+def barrier() -> None:
+    """Wait for every rank, so that none reads a file rank 0 is still writing."""
+    if dist.is_initialized():
+        dist.barrier()
+
+
 def total(values: torch.Tensor) -> torch.Tensor:
     if dist.is_initialized():
         dist.all_reduce(values)
