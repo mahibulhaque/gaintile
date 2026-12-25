@@ -124,7 +124,7 @@ def test_resumed_refiner_run_is_exact_and_refuses_another_base(setup, tmp_path):
     parts = checkpoint.load(tmp_path / "parts/last.pt")["model"]
     for key in whole:
         torch.testing.assert_close(whole[key], parts[key])
-    saved_base(config.base_checkpoint, seed=1)
+    saved_base(tmp_path / "base.pt", seed=1)  # other weights in the same file
     with pytest.raises(ValueError, match="Cannot resume"):
         train(config)
 
