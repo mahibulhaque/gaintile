@@ -29,6 +29,18 @@ def random_selector(seed: int) -> Selector:
     return select
 
 
+def oracle_selector(gains: torch.Tensor) -> Selector:
+    """Selection by true gain. `gains` holds one value per tile of the image being restored.
+
+    Gains need the clean target and a pass over all tiles, see `gains.image_oracle`.
+    """
+
+    def select(x, y0):
+        return gains.to(x.device)
+
+    return select
+
+
 def learned_selector(base: Base, scorer: Scorer) -> Selector:
     """The scorer's score for every tile. `base` must be the one the pipeline runs.
 

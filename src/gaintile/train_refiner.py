@@ -10,7 +10,6 @@ is optimised and checkpointed. Validation refines every tile through `pipeline.r
 
 import argparse
 import json
-import zlib
 from pathlib import Path
 
 import torch
@@ -34,7 +33,7 @@ def _frozen_base(path: str, device: torch.device) -> tuple[Base, int]:
         raise ValueError("base_checkpoint is empty: set it to the trained base's best.pt")
     base = Base()
     base.load_state_dict(checkpoint.load(path)["model"])
-    checksum = zlib.crc32(b"".join(v.numpy().tobytes() for v in base.state_dict().values()))
+    checksum = checkpoint.checksum(base)
     return base.to(device).eval().requires_grad_(False), checksum
 
 

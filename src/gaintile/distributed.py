@@ -35,6 +35,15 @@ def total(values: torch.Tensor) -> torch.Tensor:
     return values
 
 
+def gather(items: list) -> list:
+    """The items of every rank, in rank order, on every rank."""
+    if not dist.is_initialized():
+        return items
+    parts = [None] * dist.get_world_size()
+    dist.all_gather_object(parts, items)
+    return [item for part in parts for item in part]
+
+
 def any_true(flag: bool, device: torch.device) -> bool:
     """Make every rank agree to stop when one of them wants to."""
     return bool(total(torch.tensor([float(flag)], device=device)).item() > 0)

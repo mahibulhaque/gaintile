@@ -14,7 +14,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | --- | --- | --- |
 | `pipeline` | `restore(base, x, refiner, selector, budget)` | Full image in, `Restoration` out. The main test seam. |
 | `geometry` | thumbnail pooling, coarse-map sampling, tiles, gather, taper, write-back | A crop reads exactly what the full image reads there. Padding is reflected and never written back. |
-| `selectors` | `random` and `learned` selection | A selector maps `(x, y0)` to one score per tile. |
+| `selectors` | `random`, `learned` and `oracle` selection | A selector maps `(x, y0)` to one score per tile. |
 | `models/refiner` | the 3,651-parameter probe and the 299,004-parameter paper refiner | `build_refiner(name)`. Takes `x` and `y0` crops, returns a residual; `halo` sizes the crop. |
 | `complexity` | multiply-adds of convolutions | `conv_multiply_adds(model, input_shape)`. |
 | `models/scorer` | the 1,201-parameter scorer (1,297 with `coarse_stats`) | `tile_inputs` builds one row per tile from `Base.features` and the image; calling it scores rows. |
@@ -27,6 +27,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `loop` | `fit(cfg, build)` | Trains any `TrainingRun`. Refuses to resume if the schedule changed. |
 | `training` | the base run and its command line | A new model is another `TrainingRun` builder. |
 | `train_refiner` | the refiner run and its command line | Needs `base_checkpoint` and the crop cache. Checkpoints hold the refiner only. |
+| `gains` | per-tile gains, the oracle curve and its command line | One full-budget `restore` gives all gains of an image. Gate numbers use `psnr_rgb`. |
 | `evaluation` | per-image metrics, averaged | Same code for every method. |
 | `metrics` | PSNR, SSIM | `psnr_rgb` for gates, `*_y` for published comparisons. |
 
@@ -35,7 +36,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | Work | Place | Change to existing code |
 | --- | --- | --- |
 | Training the scorer | a new training module | Build a `TrainingRun` and pass it to `loop.fit`. |
-| Gain cache, oracle, other selectors | `gains`, `selectors` | New module; additions. |
+| Gain cache, other selectors | `gains`, `selectors` | Additions. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
 
 ## Decisions made while building this
@@ -88,5 +89,8 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   unnormalised `rfft2` of each core, with the error at padded pixels set to zero. The spec does
   not fix the normalisation.
 - **Refiner resume is tied to its base:** a checksum of the base weights is part of the schedule.
+  `gaintile.gains` checks the same checksum.
+- **Gains come from the clipped outputs** `restore` returns, so curve and pipeline cannot
+  diverge. The curve averages per-image PSNR at the same K that `restore` uses.
 - **No random state in checkpoints.** Nothing random is carried between steps.
 - **Weight decay** is PyTorch's AdamW default, 0.01. The spec does not set one.

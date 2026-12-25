@@ -5,8 +5,9 @@ Gain-supervised tile skipping for 4K image restoration. The design is in `docs/s
 **Built so far:** config, paired data, leakage-checked splits, the base network, training (mixed
 precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
 probe and paper refiners, refiner training on the frozen base, the scorer (untrained), random and
-learned selection and selective refinement through `pipeline.restore`, the crop cache.
-**Not built:** gain cache, oracle, scorer training, other
+learned selection and selective refinement through `pipeline.restore`, the crop cache, per-tile
+gains, the oracle selector and the oracle curve.
+**Not built:** gain cache, scorer training, other
 selectors, LPIPS, latency, baselines. No result on real data exists yet.
 
 ## Run
@@ -58,6 +59,15 @@ python -m gaintile.evaluate --config configs/probe.yaml --checkpoint runs/base/b
     --refiner runs/probe/best.pt --set data.root=/path
 ```
 
+The oracle curve comes from any refiner checkpoint and the base it was trained on:
+
+```bash
+torchrun --standalone --nproc_per_node=2 -m gaintile.gains --config configs/probe.yaml \
+    --checkpoint runs/base/best.pt --refiner runs/probe/best.pt --set data.root=/path
+```
+
+It writes the curve, the gate numbers and every tile's gain into `out_dir`.
+
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
-`notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb` and
-`notebooks/kaggle_train_probe.ipynb`.
+`notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb`,
+`notebooks/kaggle_train_probe.ipynb` and `notebooks/kaggle_oracle_curve.ipynb`.
