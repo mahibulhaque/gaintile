@@ -43,6 +43,7 @@ class TrainingRun:
     validate: Callable  # (rank, world) -> (metrics to log, score where higher is better)
     schedule: dict = field(default_factory=dict)  # extra settings a resume must not change
     collate: Callable | None = None
+    evaluate: Callable | None = None  # (pairs, rank, world) -> full evaluation, all metrics
 
 
 def _commit() -> str:

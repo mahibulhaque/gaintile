@@ -46,7 +46,8 @@ def base_run(cfg: Config, device: torch.device) -> TrainingRun:
         loss=lambda y0, batch: charbonnier(y0.float(), batch["t"], cfg.train.charbonnier_eps,
                                            batch.get("mask")),
         validate=validate,
-        schedule=schedule)
+        schedule=schedule,
+        evaluate=lambda pairs, rank, world: evaluate(model, pairs, device, rank=rank, world=world))
 
 
 def train(cfg: Config, resume_from: str | None = None, stop_after: int | None = None) -> int:

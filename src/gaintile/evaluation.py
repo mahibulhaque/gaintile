@@ -8,29 +8,42 @@ from pathlib import Path
 import torch
 
 from . import checkpoint, distributed
-from .config import load_config
+from .config import RefineConfig, load_config
 from .data.pairs import Pair, load_pair, load_split
 from .metrics import METRICS
 from .models.base import Base
+from .models.refiner import build_refiner
 from .pipeline import restore
+from .selectors import random_selector
+
+
+def every_tile(refiner, settings: RefineConfig) -> dict:
+    """`evaluate`'s `refine` for refining all tiles; which selector ranks them makes no difference."""
+    return {"refiner": refiner, "selector": random_selector(0), "budget": 1.0,
+            "taper": settings.taper, "chunk_size": settings.chunk_size}
 
 
 @torch.no_grad()
-def evaluate(model, pairs: list[Pair], device, metrics=tuple(METRICS), rank: int = 0, world: int = 1):
+def evaluate(model, pairs: list[Pair], device, metrics=tuple(METRICS), rank: int = 0, world: int = 1,
+             refine: dict | None = None):
     """Return (means over all images, per-image rows for this rank).
 
     Each value is computed per image and then averaged, for the untouched input and the output.
+    `refine` holds the refinement arguments of `pipeline.restore`; with it the base output is
+    also scored, so what refinement adds can be read off.
     """
-    columns = [f"{who}_{name}" for who in ("input", "output") for name in metrics]
+    scored = ("input", "base", "output") if refine else ("input", "output")
+    columns = [f"{who}_{name}" for who in scored for name in metrics]
     sums = torch.zeros(len(columns) + 1, dtype=torch.float64, device=device)
     rows = []
     for pair in pairs[rank::world]:
         x, t = (image[None].to(device) for image in load_pair(pair))
-        images = {"input": x, "output": restore(model, x).output}
+        result = restore(model, x, **(refine or {}))
+        images = {"input": x, "base": result.y0, "output": result.output}
         row = {"image": pair.stem}
-        for who, image in images.items():
+        for who in scored:
             for name in metrics:
-                row[f"{who}_{name}"] = METRICS[name](image[0], t[0])
+                row[f"{who}_{name}"] = METRICS[name](images[who][0], t[0])
         rows.append(row)
         sums[:-1] += torch.tensor([row[c] for c in columns], dtype=torch.float64, device=device)
         sums[-1] += 1
@@ -43,7 +56,8 @@ def evaluate(model, pairs: list[Pair], device, metrics=tuple(METRICS), rank: int
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Evaluate a checkpoint on one split")
     parser.add_argument("--config", required=True)
-    parser.add_argument("--checkpoint", required=True)
+    parser.add_argument("--checkpoint", required=True, help="the base")
+    parser.add_argument("--refiner", help="refiner checkpoint; refines every tile")
     parser.add_argument("--split", default="val", choices=["train", "scorer", "val", "test"])
     parser.add_argument("--final", action="store_true", help="required to open the test split")
     parser.add_argument("--limit", type=int, default=0)
@@ -56,8 +70,13 @@ def main(argv=None):
     _, _, device = distributed.setup()
     model = Base().to(device).eval()
     model.load_state_dict(checkpoint.load(args.checkpoint)["model"])
+    refine = None
+    if args.refiner:
+        refiner = build_refiner(cfg.refiner).to(device).eval()
+        refiner.load_state_dict(checkpoint.load(args.refiner)["model"])
+        refine = every_tile(refiner, cfg.refine)
     pairs = load_split(cfg.data, args.split)
-    means, rows = evaluate(model, pairs[: args.limit or None], device)
+    means, rows = evaluate(model, pairs[: args.limit or None], device, refine=refine)
 
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)

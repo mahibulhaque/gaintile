@@ -26,6 +26,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `bench_cache` | loading speed against training steps | Run under `torchrun` on the training machine. |
 | `loop` | `fit(cfg, build)` | Trains any `TrainingRun`. Refuses to resume if the schedule changed. |
 | `training` | the base run and its command line | A new model is another `TrainingRun` builder. |
+| `train_refiner` | the refiner run and its command line | Needs `base_checkpoint` and the crop cache. Checkpoints hold the refiner only. |
 | `evaluation` | per-image metrics, averaged | Same code for every method. |
 | `metrics` | PSNR, SSIM | `psnr_rgb` for gates, `*_y` for published comparisons. |
 
@@ -33,7 +34,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 
 | Work | Place | Change to existing code |
 | --- | --- | --- |
-| Training refiners and scorer | new training modules | Build a `TrainingRun` and pass it to `loop.fit`. |
+| Training the scorer | a new training module | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, oracle, other selectors | `gains`, `selectors` | New module; additions. |
 | LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
 
@@ -67,8 +68,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   so training and inference must match. Refiner training must cut its crops with
   `geometry.gather(..., refiner.halo)`, as the pipeline does. A full-frame pass for the latency
   comparison would need this check relaxed.
-- **`refiner`** is read by the caller, which passes `build_refiner(cfg.refiner)` to `restore`.
-  No command line builds one yet.
+- **`refiner`** is read by `train_refiner` and by `evaluate --refiner`.
 - **Multiply-adds, measured against the spec's hand calculation** (convolutions only):
 
   | Refiner | Per tile | 510 tiles | 255 tiles |
@@ -81,7 +81,12 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 - **`scorer_inputs`** is passed to `Scorer` by its caller. No command line builds one yet.
 - **Random selection** is a function of (seed, image), so evaluation order and GPU count do not
   change it.
-- **`refine.taper` and `refine.chunk_size`** are passed to `restore` by its caller. No command
-  line refines yet.
+- **`refine.taper` and `refine.chunk_size`** reach `restore` through `evaluation.every_tile`.
+- **Refiner training applies the taper** to the core residual, so `y1` is what the pipeline
+  writes. A different taper therefore means a new training run.
+- **FFT L1** is the mean absolute difference of the real and imaginary parts of the
+  unnormalised `rfft2` of each core, with the error at padded pixels set to zero. The spec does
+  not fix the normalisation.
+- **Refiner resume is tied to its base:** a checksum of the base weights is part of the schedule.
 - **No random state in checkpoints.** Nothing random is carried between steps.
 - **Weight decay** is PyTorch's AdamW default, 0.01. The spec does not set one.

@@ -1,0 +1,25 @@
+# Spec stage 4: train the probe refiner on the frozen base with two T4s.
+name: probe
+out_dir: runs/probe
+refiner: probe
+base_checkpoint: ""   # best.pt of the base run; set on the command line
+data:
+  root: datasets/4K-Rain13K
+  splits: splits/4krain13k.json
+  split_sizes: {train: 10000, scorer: 2000, val: 500}
+  crop: 128
+  crops_per_image: 8
+  cache: datasets/4K-Rain13K-cache
+  cache_crops: 8
+  cache_shards: 8
+  images_per_gpu: 4   # 32 tiles per GPU
+  workers: 2
+train:
+  steps: 50000
+  lr: 2e-4
+  min_lr: 1e-6
+  fft_weight: 0.05
+  val_every: 2500     # 20 points on the validation curve
+  val_images: 50
+  checkpoint_minutes: 20
+  max_hours: 11.0

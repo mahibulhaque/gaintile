@@ -193,8 +193,11 @@ def to_sample(record: dict, chosen: torch.Tensor, halo: int = 0, flip: bool = Fa
 class CachedSamples(Dataset):
     """`TileSamples` read from the cache: a function of (seed, sample position) only.
 
-    Each sample takes `crops_per_image` of an image's stored tiles. `flip=False` leaves
-    images unmirrored, for refiner training, which flips after computing y0.
+    Each sample takes `crops_per_image` of an image's stored tiles.
+
+    `flip=False` is for refiner training, which mirrors after computing y0. The sample is left
+    unmirrored and also holds `flip` (whether to mirror it: the same draw that `flip=True`
+    applies), `tiles` (K,) and the image `size` (height, width).
     """
 
     def __init__(self, cache: CropCache, stems: list[str], crops_per_image: int, seed: int,
@@ -214,9 +217,13 @@ class CachedSamples(Dataset):
     def __getitem__(self, position: int) -> dict:
         record = self.cache.read(self.image_at(position))
         rng = np.random.default_rng([self.seed, 1, position])
-        flip = rng.random() < 0.5 and self.flip
+        flip = bool(rng.random() < 0.5)
         chosen = torch.from_numpy(rng.permutation(self.cache.crops)[:self.count])
-        return to_sample(record, chosen, self.halo, flip)
+        sample = to_sample(record, chosen, self.halo, flip and self.flip)
+        if not self.flip:
+            sample.update(flip=torch.tensor(flip), tiles=record["tiles"][chosen],
+                          size=torch.tensor([record["height"], record["width"]]))
+        return sample
 
 
 @torch.no_grad()

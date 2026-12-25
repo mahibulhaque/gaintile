@@ -4,9 +4,9 @@ Gain-supervised tile skipping for 4K image restoration. The design is in `docs/s
 
 **Built so far:** config, paired data, leakage-checked splits, the base network, training (mixed
 precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
-probe and paper refiners, the scorer (untrained), random and learned selection and selective
-refinement through `pipeline.restore`, the crop cache.
-**Not built:** refiner training, gain cache, oracle, scorer training, other
+probe and paper refiners, refiner training on the frozen base, the scorer (untrained), random and
+learned selection and selective refinement through `pipeline.restore`, the crop cache.
+**Not built:** gain cache, oracle, scorer training, other
 selectors, LPIPS, latency, baselines. No result on real data exists yet.
 
 ## Run
@@ -47,5 +47,17 @@ hours:
 torchrun --standalone --nproc_per_node=2 -m gaintile.preflight --config configs/base.yaml --set data.root=/path
 ```
 
+A refiner trains on the trained base, which stays frozen. It needs the crop cache:
+
+```bash
+torchrun --standalone --nproc_per_node=2 -m gaintile.preflight --config configs/probe.yaml --run refiner \
+    --set data.root=/path base_checkpoint=runs/base/best.pt
+torchrun --standalone --nproc_per_node=2 -m gaintile.train_refiner --config configs/probe.yaml \
+    --set data.root=/path base_checkpoint=runs/base/best.pt
+python -m gaintile.evaluate --config configs/probe.yaml --checkpoint runs/base/best.pt \
+    --refiner runs/probe/best.pt --set data.root=/path
+```
+
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
-`notebooks/kaggle_build_cache.ipynb` and `notebooks/kaggle_train_base.ipynb`.
+`notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb` and
+`notebooks/kaggle_train_probe.ipynb`.

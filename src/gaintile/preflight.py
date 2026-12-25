@@ -1,9 +1,12 @@
 """Run before a long training run: check that resume works here and project the GPU hours.
 
     torchrun --standalone --nproc_per_node=2 -m gaintile.preflight --config configs/base.yaml
+    torchrun --standalone --nproc_per_node=2 -m gaintile.preflight --config configs/probe.yaml \
+        --run refiner --set base_checkpoint=/path/best.pt
 
-It trains the base for `--steps` steps twice, once straight through and once stopped halfway
-and resumed, and compares the weights. The straight run times a training step. One validation
+It trains the base (or, with `--run refiner`, the refiner) for `--steps` steps twice, once
+straight through and once stopped halfway and resumed, and compares the weights. The straight
+run times a training step. One validation
 pass and a few full evaluations are timed too. The real run's schedule is used, and nothing is
 written outside `out_dir/preflight` and `out_dir/preflight.json`.
 """
@@ -14,6 +17,7 @@ import math
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,10 +26,12 @@ import torch
 from . import checkpoint, distributed
 from .config import Config, load_config
 from .data.pairs import load_split
-from .evaluation import evaluate
-from .training import base_run, train
+from .loop import TrainingRun, fit
+from .train_refiner import refiner_run
+from .training import base_run
 
 SESSION_HOURS = 11.0  # used when train.max_hours is 0
+RUNS = {"base": base_run, "refiner": refiner_run}
 
 
 def project(step_seconds: float, val_seconds: float, eval_seconds_per_image: float, steps: int,
@@ -51,7 +57,8 @@ def _step_seconds(log: Path) -> float:
 
 
 def preflight(cfg: Config, steps: int = 200, eval_images: int = 20,
-              tolerance: float = 1e-4) -> dict | None:
+              tolerance: float = 1e-4,
+              build: Callable[[Config, torch.device], TrainingRun] = base_run) -> dict | None:
     """Return the report on rank 0 and None on the other ranks."""
     rank, world, device = distributed.setup()
     steps = min(steps, cfg.train.steps)
@@ -70,13 +77,12 @@ def preflight(cfg: Config, steps: int = 200, eval_images: int = 20,
     deterministic = torch.backends.cudnn.deterministic
     torch.backends.cudnn.deterministic = True
     try:
-        train(whole, stop_after=steps)
-        train(parts, stop_after=steps // 2)
-        train(parts, stop_after=steps)
+        for part, stop in ((whole, steps), (parts, steps // 2), (parts, steps)):
+            fit(part, lambda device: build(part, device), stop_after=stop)
     finally:
         torch.backends.cudnn.deterministic = deterministic
 
-    run = base_run(cfg, device)
+    run = build(cfg, device)
     run.model.eval()
     started = time.perf_counter()
     with torch.no_grad():
@@ -86,7 +92,7 @@ def preflight(cfg: Config, steps: int = 200, eval_images: int = 20,
     pairs = load_split(cfg.data, "val")
     sample = pairs[: max(eval_images, world)]
     started = time.perf_counter()
-    evaluate(run.model, sample, device, rank=rank, world=world)
+    run.evaluate(sample, rank, world)
     # Each rank scored its share, so this is one process's time per image.
     per_image = (time.perf_counter() - started) / math.ceil(len(sample) / world)
 
@@ -112,11 +118,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Check resume and project GPU hours")
     parser.add_argument("--config", required=True)
     parser.add_argument("--steps", type=int, default=200)
+    parser.add_argument("--run", choices=list(RUNS), default="base", help="what will be trained")
     parser.add_argument("--set", nargs="*", default=[], dest="overrides")
     args = parser.parse_args(argv)
     cfg = load_config(args.config, args.overrides)
     try:
-        report = preflight(cfg, args.steps)
+        report = preflight(cfg, args.steps, build=RUNS[args.run])
     finally:
         if torch.distributed.is_initialized():
             torch.distributed.destroy_process_group()

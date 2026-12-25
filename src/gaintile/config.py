@@ -42,6 +42,7 @@ class TrainConfig:
     min_lr: float = 1e-6
     weight_decay: float = 0.01
     charbonnier_eps: float = 1e-3
+    fft_weight: float = 0.05  # FFT L1 next to Charbonnier, in refiner training
     seed: int = 0
     amp: bool = True
     log_every: int = 50
@@ -70,6 +71,7 @@ class Config:
     out_dir: str = "runs/base"
     scorer_inputs: str = "coarse"  # or coarse_stats: adds full-resolution luminance statistics
     refiner: str = "probe"  # or paper: the 0.3M-parameter model
+    base_checkpoint: str = ""  # the trained base, frozen while a refiner trains
     data: DataConfig = field(default_factory=DataConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
     refine: RefineConfig = field(default_factory=RefineConfig)
