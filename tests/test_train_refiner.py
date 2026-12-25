@@ -1,18 +1,20 @@
 """Refiner training: the frozen base, the loss mask, flipping and agreement with the pipeline."""
 
 import json
+from pathlib import Path
 
 import pytest
 import torch
 import yaml
 
 from gaintile import checkpoint
-from gaintile.config import to_dict
+from gaintile.config import load_config, to_dict
 from gaintile.data.cache import CropCache, build
 from gaintile.data.pairs import load_image, load_split
 from gaintile.data.samples import collate
 from gaintile.evaluation import evaluate
 from gaintile.evaluation import main as evaluate_main
+from gaintile.gains import main as gains_main
 from gaintile.geometry import gather, pool_coarse
 from gaintile.losses import fft_l1
 from gaintile.models.base import Base
@@ -144,6 +146,30 @@ def test_evaluate_command_scores_base_and_refined_output(setup, tmp_path):
                    "--refiner", str(tmp_path / "run/best.pt")])
     means = json.loads((tmp_path / "run/eval_val.json").read_text())
     assert {"input_psnr_rgb", "base_psnr_rgb", "output_psnr_rgb"} <= means.keys()
+
+
+def test_paper_refiner_trains_resumes_and_reports_both_gates(setup, tmp_path, capsys):
+    config, _ = setup
+    config.refiner = "paper"
+    train(config, stop_after=2)
+    assert train(config) == 6
+    path = tmp_path / "paper.yaml"
+    path.write_text(yaml.safe_dump(to_dict(config)))
+    gains_main(["--config", str(path), "--checkpoint", config.base_checkpoint,
+                "--refiner", str(tmp_path / "run/best.pt")])
+    summary = json.loads((tmp_path / "run/oracle_val.json").read_text())
+    assert summary["refiner"] == "paper" and summary["gates_apply"]
+    report = (tmp_path / "run/gates_val.txt").read_text()
+    assert "Gate 1" in report and "Gate 2" in report
+    assert report in capsys.readouterr().out
+
+
+def test_paper_config_is_the_spec_run():
+    configs = Path(__file__).parents[1] / "configs"
+    paper, probe = (load_config(str(configs / f"{name}.yaml")) for name in ("paper", "probe"))
+    assert paper.refiner == "paper" and paper.train.steps == 200000
+    assert paper.data.images_per_gpu * paper.data.crops_per_image == 32  # tiles per GPU
+    assert paper.data == probe.data  # same splits and crop cache
 
 
 def test_refiner_training_needs_a_base(setup):

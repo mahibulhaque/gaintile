@@ -66,8 +66,11 @@ torchrun --standalone --nproc_per_node=2 -m gaintile.gains --config configs/prob
     --checkpoint runs/base/best.pt --refiner runs/probe/best.pt --set data.root=/path
 ```
 
-It writes the curve, the gate numbers and every tile's gain into `out_dir`.
+It writes the curve, the gate numbers, each gate as pass or fail and every tile's gain into
+`out_dir`.
 
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
 `notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb`,
-`notebooks/kaggle_train_probe.ipynb` and `notebooks/kaggle_oracle_curve.ipynb`.
+`notebooks/kaggle_train_probe.ipynb`, `notebooks/kaggle_oracle_curve.ipynb` and
+`notebooks/kaggle_train_paper.ipynb`. The last one trains the paper refiner (`configs/paper.yaml`)
+over as many sessions as it needs, then reports Gates 1 and 2.

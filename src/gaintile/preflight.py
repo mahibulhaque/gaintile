@@ -6,7 +6,7 @@
 
 It trains the base (or, with `--run refiner`, the refiner) for `--steps` steps twice, once
 straight through and once stopped halfway and resumed, and compares the weights. The straight
-run times a training step. One validation
+run times a training step, and the peak GPU memory of training is recorded. One validation
 pass and a few full evaluations are timed too. The real run's schedule is used, and nothing is
 written outside `out_dir/preflight` and `out_dir/preflight.json`.
 """
@@ -74,6 +74,8 @@ def preflight(cfg: Config, steps: int = 200, eval_images: int = 20,
                     max_hours=0.0)
     whole = replace(cfg, out_dir=str(folder / "whole"), train=short)
     parts = replace(cfg, out_dir=str(folder / "parts"), train=short)
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     deterministic = torch.backends.cudnn.deterministic
     torch.backends.cudnn.deterministic = True
     try:
@@ -81,6 +83,9 @@ def preflight(cfg: Config, steps: int = 200, eval_images: int = 20,
             fit(part, lambda device: build(part, device), stop_after=stop)
     finally:
         torch.backends.cudnn.deterministic = deterministic
+    # Read before validation and evaluation, which work on whole images.
+    peak_gb = (round(torch.cuda.max_memory_allocated(device) / 2**30, 2)
+               if device.type == "cuda" else None)
 
     run = build(cfg, device)
     run.model.eval()
@@ -103,7 +108,7 @@ def preflight(cfg: Config, steps: int = 200, eval_images: int = 20,
     step_seconds = _step_seconds(folder / "whole" / "metrics.jsonl")
     gpus = world if device.type == "cuda" else 0
     report = {
-        "gpus": gpus, "steps_checked": steps,
+        "gpus": gpus, "steps_checked": steps, "peak_training_memory_gb": peak_gb,
         "resume_max_weight_difference": difference, "resume_ok": difference <= tolerance,
         "seconds_per_step": round(step_seconds, 4),
         "seconds_per_validation": round(val_seconds, 1),

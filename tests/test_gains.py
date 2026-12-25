@@ -10,7 +10,7 @@ from gaintile import checkpoint
 from gaintile.config import RefineConfig, to_dict
 from gaintile.data.pairs import load_split
 from gaintile.evaluation import evaluate, every_tile
-from gaintile.gains import image_oracle, tile_sse
+from gaintile.gains import gate_report, image_oracle, tile_sse
 from gaintile.gains import main as gains_main
 from gaintile.metrics import psnr_rgb
 from gaintile.models.base import Base
@@ -68,6 +68,24 @@ def test_tile_errors_ignore_padding():
     sse = tile_sse(torch.ones(3, 200, 320), torch.zeros(3, 200, 320))
     sizes = [(h, w) for h in (128, 72) for w in (128, 128, 64)]
     assert sse.tolist() == [3 * h * w for h, w in sizes]
+
+
+@pytest.mark.parametrize("g, share, first, second, following", [
+    (1.5, 0.95, "PASS", "PASS", "train the scorer"),
+    (1.5, 0.78, "PASS", "FAIL", "stop the routing method"),
+    (0.9, 0.95, "FAIL", "PASS", "fix or enlarge the refiner"),
+])
+def test_each_gate_is_reported_as_pass_or_fail_with_its_number(g, share, first, second,
+                                                               following):
+    summary = {"split": "val", "images": 500, "refiner": "paper", "taper": 8, "gates_apply": True,
+               "base_psnr_rgb": 25.0, "all_tiles_psnr_rgb": 25.0 + g,
+               "oracle_psnr_rgb": {"50%": 25.0 + share * g}, "G_db": g, "share_of_G_at_50%": share,
+               "gate_1": {"needs": "G >= 1.0 dB", "pass": first == "PASS"},
+               "gate_2": {"needs": "share >= 0.9", "pass": second == "PASS"}}
+    lines = gate_report(summary).splitlines()
+    assert lines[2] == f"Gate 1 (G >= 1.0 dB): {first}, G = {g:.4f} dB"
+    assert lines[3] == f"Gate 2 (share >= 0.9): {second}, share of G kept at 50% = {share:.4f}"
+    assert following in lines[4]
 
 
 @pytest.fixture

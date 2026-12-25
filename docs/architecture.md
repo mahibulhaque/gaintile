@@ -92,5 +92,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   `gaintile.gains` checks the same checksum.
 - **Gains come from the clipped outputs** `restore` returns, so curve and pipeline cannot
   diverge. The curve averages per-image PSNR at the same K that `restore` uses.
+- **The paper run validates every 10,000 steps** on 50 images, and the gates use the `best.pt`
+  this picks. Those 50 are among the 500 validation images the gates are measured on.
 - **No random state in checkpoints.** Nothing random is carried between steps.
 - **Weight decay** is PyTorch's AdamW default, 0.01. The spec does not set one.

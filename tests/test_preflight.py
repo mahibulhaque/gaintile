@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import torch
+
 from gaintile.preflight import preflight, project
 
 
@@ -16,5 +18,6 @@ def test_preflight_checks_resume_and_leaves_the_real_run_untouched(config):
     out = Path(config.out_dir)
     assert report["resume_ok"]
     assert report["seconds_per_step"] > 0
+    assert (report["peak_training_memory_gb"] is None) == (not torch.cuda.is_available())
     assert json.loads((out / "preflight.json").read_text()) == report
     assert not (out / "last.pt").exists()

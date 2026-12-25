@@ -9,8 +9,9 @@ not overlap and the refiner reads the frozen base output, so refining every tile
 image, then average over images.
 
 Writes into `out_dir`: `oracle_<split>.json` (summary and gate numbers),
-`oracle_<split>_curve.csv`, `oracle_<split>_images.csv` and `gains_<split>.npz` (the gains of
-every tile, row-major, keyed by image name).
+`gates_<split>.txt` (each gate as pass or fail), `oracle_<split>_curve.csv`,
+`oracle_<split>_images.csv` and `gains_<split>.npz` (the gains of every tile, row-major, keyed by
+image name).
 """
 
 import argparse
@@ -135,6 +136,32 @@ def summarise(records: list[dict]) -> tuple[dict, list[dict], list[dict]]:
     return summary, curve, images
 
 
+def gate_report(summary: dict) -> str:
+    """Gates 1 and 2 as pass or fail with their numbers, and what the spec says to do next."""
+    def verdict(gate: str) -> str:
+        return "PASS" if summary[gate]["pass"] else "FAIL"
+
+    share = summary["share_of_G_at_50%"]
+    kept = "undefined (G <= 0)" if share is None else f"{share:.4f}"
+    if not summary["gates_apply"]:
+        following = ("Pipeline check only: the gates are decided with the paper refiner on the "
+                     "whole validation split.")
+    elif not summary["gate_1"]["pass"]:
+        following = "Next: fix or enlarge the refiner before judging routing."
+    elif not summary["gate_2"]["pass"]:
+        following = "Next: stop the routing method and report the oracle study."
+    else:
+        following = "Next: cache the gains and train the scorer (spec stage 6)."
+    return "\n".join([
+        f"{summary['split']} split, {summary['images']} images, {summary['refiner']} refiner, "
+        f"taper {summary['taper']}",
+        f"base {summary['base_psnr_rgb']:.4f} dB, all tiles {summary['all_tiles_psnr_rgb']:.4f} dB, "
+        f"oracle at 50% {summary['oracle_psnr_rgb']['50%']:.4f} dB",
+        f"Gate 1 ({summary['gate_1']['needs']}): {verdict('gate_1')}, G = {summary['G_db']:.4f} dB",
+        f"Gate 2 ({summary['gate_2']['needs']}): {verdict('gate_2')}, share of G kept at 50% = {kept}",
+        following])
+
+
 def _write_csv(path: Path, rows: list[dict]) -> None:
     with open(path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
@@ -186,7 +213,10 @@ def main(argv=None):
         _write_csv(out / f"oracle_{args.split}_images.csv", images)
         np.savez_compressed(out / f"gains_{args.split}.npz",
                             **{r["image"]: r["gains"].numpy() for r in records})
+        report = gate_report(summary)
+        (out / f"gates_{args.split}.txt").write_text(report + "\n")
         print(json.dumps(summary, indent=2))
+        print(report)
     finally:
         if torch.distributed.is_initialized():
             torch.distributed.destroy_process_group()
