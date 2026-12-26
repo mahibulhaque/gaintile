@@ -23,7 +23,7 @@ Restoring a 4K image (3840 × 2160) with a dense network spends the same compute
 | ERR, R²UHD (arXiv 2612.12809) | Lightweight UHD restoration with global context and local refinement. | Refinement runs on selected tiles only. |
 | C²SSM, CoDe-SSM (arXiv 2607.29595), HiGLR (arXiv 2611.33636) | Selective or routed processing for restoration. | Selection is trained against measured post-refinement gain. |
 
-**Predicting gain is not new by itself**, because APE already does it. The paper must present the difference as the skip-after-global-correction design and what it achieves at 4K. Before writing any related-work claim, read each paper above. The last row and R²UHD come from the original notes or a short search and have not been checked in detail. The literature search so far was brief.
+**Predicting gain is not new by itself**, because APE already does it. The paper must present the difference as the skip-after-global-correction design and what it achieves at 4K. Before writing any related-work claim, read each paper above. Each was checked on 26 December 2026; see `docs/related-work.md`, including where the table overstates. The literature search so far was brief.
 
 ## Solution
 
@@ -214,7 +214,7 @@ If gate 1 fails, fix or enlarge the refiner before judging routing. If gate 2 fa
 - **Dense references:** base only, and the refiner on all 510 tiles.
 - **Latency-matched dense model:** the paper refiner's block type with fewer blocks, run on every tile, with block count chosen to match measured latency at 50%. Train it the same way.
 - **APE-style baseline:** add output heads after blocks 4 and 8 of the paper refiner, with block 16 as the final exit, and train all three together. A small regressor predicts each tile's incremental gain at each exit and stops the tile below a threshold. Compare at equal average multiply-adds. Read the APE paper first, and describe this as an adaptation.
-- **Published numbers:** quote, don't retrain. UDR-Mixer is reported at 34.30 dB with 4.90M parameters on 4K-Rain13K, and ERR at 34.48 dB. Do not compare their latency with ours across different hardware.
+- **Published numbers:** quote, don't retrain. UDR-Mixer is reported at 34.30 dB with 4.90M parameters on 4K-Rain13K, ERR at 34.48 dB and C²SSM at 35.13 dB (Y channel by its metric script's default; see `docs/related-work.md`). Do not compare their latency with ours across different hardware.
 - **Ablations:** scorer inputs; regression against a pairwise ranking loss within each image; exact K against a threshold; taper 0, 4 and 8 pixels (retrain the probe for each).
 
 ### Evaluation
