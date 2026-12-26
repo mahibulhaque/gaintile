@@ -29,7 +29,9 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `train_refiner` | the refiner run and its command line | Needs `base_checkpoint` and the crop cache. Checkpoints hold the refiner only. |
 | `gains` | per-tile gains, the oracle curve and its command line | One full-budget `restore` gives all gains of an image. Gate numbers use `psnr_rgb`. |
 | `evaluation` | per-image metrics, averaged | Same code for every method. |
-| `metrics` | PSNR, SSIM | `psnr_rgb` for gates, `*_y` for published comparisons. |
+| `metrics` | PSNR, SSIM, boundary PSNR, LPIPS | `psnr_rgb` for gates, `*_y` for published comparisons. |
+| `quality` | the oracle study's table: input, base, all tiles, oracle at 50% | One row per image and method. |
+| `failures` | worst images of a method, listed and drawn | Reads the table `quality` writes. |
 
 ## Where the rest of the spec goes
 
@@ -37,10 +39,14 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | --- | --- | --- |
 | Training the scorer | a new training module | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, other selectors | `gains`, `selectors` | Additions. |
-| LPIPS, boundary PSNR, latency | `metrics`, `latency` | Additions. |
+| Latency | `latency` | Addition. |
 
 ## Decisions made while building this
 
+- **Boundary strips** are the 8 pixels on each side of every internal tile edge, whatever the
+  taper, so runs with different tapers compare the same pixels. Their PSNR is RGB.
+- **LPIPS** is the `lpips` package with AlexNet. It runs on whole images unless
+  `metrics.lpips_tile` is set, and one value applies to every method of a run.
 - **Own code, C2SSM layout.** Kept from C2SSM (a BasicSR fork): one YAML per experiment,
   separate data, model, loss and metric modules, paired `input`/`target` folders. Left out:
   registries, the model wrapper class, Mamba, LMDB, and validating on the test folder.

@@ -6,9 +6,10 @@ Gain-supervised tile skipping for 4K image restoration. The design is in `docs/s
 precision, two GPUs, resume, time limit), evaluation and data inspection, tile geometry, the
 probe and paper refiners, refiner training on the frozen base, the scorer (untrained), random and
 learned selection and selective refinement through `pipeline.restore`, the crop cache, per-tile
-gains, the oracle selector and the oracle curve.
+gains, the oracle selector and the oracle curve, and the oracle study's quality metrics (LPIPS,
+boundary and interior PSNR, failure cases).
 **Not built:** gain cache, scorer training, other
-selectors, LPIPS, latency, baselines. No result on real data exists yet.
+selectors, latency, baselines.
 
 ## Run
 
@@ -68,6 +69,20 @@ torchrun --standalone --nproc_per_node=2 -m gaintile.gains --config configs/prob
 
 It writes the curve, the gate numbers, each gate as pass or fail and every tile's gain into
 `out_dir`.
+
+The quality tables compare the input, the base, all tiles refined and the oracle at 50% of tiles,
+and the failure list ranks images from them:
+
+```bash
+pip install -e ".[metrics]"
+torchrun --standalone --nproc_per_node=2 -m gaintile.quality --config configs/paper.yaml \
+    --checkpoint runs/base/best.pt --refiner runs/paper/best.pt --set data.root=/path
+python -m gaintile.failures --results runs/paper/quality_val.csv --method oracle50 --against all
+```
+
+Add `--view OUT_DIR` with `--config`, `--checkpoint` and `--refiner` to save a picture of each
+listed image. If LPIPS runs out of memory on full images, set `metrics.lpips_tile=512`.
+`notebooks/kaggle_quality.ipynb` runs this on Kaggle.
 
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
 `notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb`,

@@ -11,6 +11,7 @@ dependencies = ["torch>=2.3", "numpy", "pillow", "pyyaml"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+metrics = ["lpips==0.1.4"]  # also needs torchvision
 
 [tool.setuptools.packages.find]
 where = ["src"]

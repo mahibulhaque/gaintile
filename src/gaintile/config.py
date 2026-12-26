@@ -7,6 +7,7 @@ import yaml
 
 SCORER_INPUTS = ("coarse", "coarse_stats")
 REFINERS = ("probe", "paper")
+LPIPS_NETS = ("alex", "vgg", "squeeze")
 
 
 @dataclass
@@ -66,6 +67,19 @@ class RefineConfig:
 
 
 @dataclass
+class MetricsConfig:
+    lpips_net: str = "alex"
+    lpips_tile: int = 0  # 0: whole image; else tiles of at most this size, for every method
+
+    def __post_init__(self):
+        self.lpips_tile = int(self.lpips_tile)
+        if self.lpips_net not in LPIPS_NETS:
+            raise ValueError(f"metrics.lpips_net must be one of {LPIPS_NETS}, got {self.lpips_net!r}")
+        if self.lpips_tile and self.lpips_tile < 128:
+            raise ValueError(f"metrics.lpips_tile must be 0 or at least 128, got {self.lpips_tile}")
+
+
+@dataclass
 class Config:
     name: str = "base"
     out_dir: str = "runs/base"
@@ -75,6 +89,7 @@ class Config:
     data: DataConfig = field(default_factory=DataConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
     refine: RefineConfig = field(default_factory=RefineConfig)
+    metrics: MetricsConfig = field(default_factory=MetricsConfig)
 
     def __post_init__(self):
         if self.scorer_inputs not in SCORER_INPUTS:

@@ -63,6 +63,14 @@ def oracle_curve(gains: torch.Tensor, base_sse: float, values: int) -> torch.Ten
 
 
 @torch.no_grad()
+def tile_gains(base, refiner, x: torch.Tensor, t: torch.Tensor, settings: RefineConfig):
+    """Refine every tile once. Returns that restoration, the base's tile errors and the gains."""
+    every = restore(base, x, **every_tile(refiner, settings))
+    before = tile_sse(every.y0[0], t)
+    return every, before, (before - tile_sse(every.output[0], t)).cpu()
+
+
+@torch.no_grad()
 def image_oracle(base, refiner, x: torch.Tensor, t: torch.Tensor,
                  settings: RefineConfig) -> dict:
     """Gains and curve of one image, x (1, 3, H, W) and t (3, H, W).
@@ -70,11 +78,8 @@ def image_oracle(base, refiner, x: torch.Tensor, t: torch.Tensor,
     `pipeline_full` and `pipeline_half` are PSNRs measured on images `restore` returns, to
     check the curve against: every tile refined, and the oracle selector at half the tiles.
     """
-    refine = every_tile(refiner, settings)
-    every = restore(base, x, **refine)
-    before = tile_sse(every.y0[0], t)
-    gains = (before - tile_sse(every.output[0], t)).cpu()
-    half = restore(base, x, **{**refine, "selector": oracle_selector(gains),
+    every, before, gains = tile_gains(base, refiner, x, t, settings)
+    half = restore(base, x, **{**every_tile(refiner, settings), "selector": oracle_selector(gains),
                                "budget": GATE_BUDGET})
     return {"gains": gains,
             "curve": oracle_curve(gains, float(before.sum()), t.numel()),
@@ -162,11 +167,24 @@ def gate_report(summary: dict) -> str:
         following])
 
 
-def _write_csv(path: Path, rows: list[dict]) -> None:
+def write_csv(path: Path, rows: list[dict]) -> None:
     with open(path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def load_models(cfg, base_path: str, refiner_path: str, device):
+    """The base and refiner of two checkpoints, refusing a refiner trained on another base."""
+    base = Base()
+    base.load_state_dict(checkpoint.load(base_path)["model"])
+    state = checkpoint.load(refiner_path)
+    trained_on = state.get("schedule", {}).get("base")
+    if trained_on is not None and trained_on != checkpoint.checksum(base):
+        raise ValueError(f"{refiner_path} was trained on another base than {base_path}")
+    refiner = build_refiner(cfg.refiner)
+    refiner.load_state_dict(state["model"])
+    return base.to(device).eval(), refiner.to(device).eval()
 
 
 def main(argv=None):
@@ -185,15 +203,7 @@ def main(argv=None):
     cfg = load_config(args.config, args.overrides)
     rank, world, device = distributed.setup()
     try:
-        base = Base()
-        base.load_state_dict(checkpoint.load(args.checkpoint)["model"])
-        state = checkpoint.load(args.refiner)
-        trained_on = state.get("schedule", {}).get("base")
-        if trained_on is not None and trained_on != checkpoint.checksum(base):
-            raise ValueError(f"{args.refiner} was trained on another base than {args.checkpoint}")
-        refiner = build_refiner(cfg.refiner)
-        refiner.load_state_dict(state["model"])
-        base, refiner = base.to(device).eval(), refiner.to(device).eval()
+        base, refiner = load_models(cfg, args.checkpoint, args.refiner, device)
 
         pairs = load_split(cfg.data, args.split)
         records = oracle_study(base, refiner, pairs[: args.limit or None], device, cfg.refine,
@@ -209,8 +219,8 @@ def main(argv=None):
         out = Path(cfg.out_dir)
         out.mkdir(parents=True, exist_ok=True)
         (out / f"oracle_{args.split}.json").write_text(json.dumps(summary, indent=2))
-        _write_csv(out / f"oracle_{args.split}_curve.csv", curve)
-        _write_csv(out / f"oracle_{args.split}_images.csv", images)
+        write_csv(out / f"oracle_{args.split}_curve.csv", curve)
+        write_csv(out / f"oracle_{args.split}_images.csv", images)
         np.savez_compressed(out / f"gains_{args.split}.npz",
                             **{r["image"]: r["gains"].numpy() for r in records})
         report = gate_report(summary)
