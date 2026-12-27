@@ -20,11 +20,14 @@ from PIL import Image
 from . import distributed
 from .config import load_config
 from .data.pairs import load_pair, load_split
-from .gains import load_models, tile_sse
+from .gains import BUDGETS, GATE_BUDGET, load_models, tile_sse
 from .geometry import TILE, tile_grid
-from .quality import METHODS, method_outputs
+from .quality import method_name, method_outputs
 
 LOWER_IS_BETTER = ("lpips",)
+ORACLE = {method_name("oracle", budget): budget for budget in BUDGETS}
+RANDOM = tuple(method_name("random", budget) for budget in BUDGETS)
+METHODS = ("input", "base", "all", *ORACLE, *RANDOM, "full_frame")
 
 
 def worst_cases(rows: list[dict], method: str, metric: str = "psnr_rgb", count: int = 10,
@@ -91,6 +94,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.view and not (args.config and args.checkpoint and args.refiner):
         parser.error("--view needs --config, --checkpoint and --refiner")
+    if args.view and args.method in (*RANDOM, "full_frame"):
+        parser.error(f"--view cannot draw {args.method}; use it with --against instead")
     if args.view and args.split == "test" and not args.final:
         parser.error("the test split is for final results only; pass --final to use it")
 
@@ -112,7 +117,8 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     for place, (stem, _) in enumerate(worst, 1):
         x, t = (image.to(device) for image in load_pair(pairs[stem]))
-        output = method_outputs(base, refiner, x[None], t, cfg.refine)[args.method]
+        output = method_outputs(base, refiner, x[None], t, cfg.refine,
+                                (ORACLE.get(args.method, GATE_BUDGET),))[args.method]
         _save(panel(x, output, t), out / f"{place:02d}_{stem}.png")
 
 

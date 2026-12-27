@@ -7,7 +7,8 @@ precision, two GPUs, resume, time limit), evaluation and data inspection, tile g
 probe and paper refiners, refiner training on the frozen base, the scorer (untrained), random and
 learned selection and selective refinement through `pipeline.restore`, the crop cache, per-tile
 gains, the oracle selector and the oracle curve, and the oracle study's quality metrics (LPIPS,
-boundary and interior PSNR, failure cases), and latency and peak memory of the dense references.
+boundary and interior PSNR, failure cases), latency and peak memory, and the final test-set tables
+(not run yet).
 **Not built:** gain cache, scorer training, other
 selectors, baselines.
 
@@ -95,6 +96,11 @@ CUDA_VISIBLE_DEVICES=0 python -m gaintile.latency --config configs/paper.yaml \
 It writes the median of 100 runs, the peak memory and the chunk size to `latency.json` in
 `out_dir`. For the quality of the full-frame pass, run `gaintile.quality` with `--full-frame
 --fp16`. `notebooks/kaggle_latency.ipynb` does both on Kaggle.
+
+The final tables run the test split once. `gaintile.quality` takes `--budgets 0.1 0.25 0.5 1.0
+--random-seeds 5 --split test --final`, `gaintile.latency` takes the same `--budgets`, and
+`gaintile.report` puts both beside the published numbers. `notebooks/kaggle_final.ipynb` does all
+of it on Kaggle.
 
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
 `notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb`,

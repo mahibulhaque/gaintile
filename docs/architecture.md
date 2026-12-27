@@ -30,9 +30,10 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `gains` | per-tile gains, the oracle curve and its command line | One full-budget `restore` gives all gains of an image. Gate numbers use `psnr_rgb`. |
 | `evaluation` | per-image metrics, averaged | Same code for every method. |
 | `metrics` | PSNR, SSIM, boundary PSNR, LPIPS | `psnr_rgb` for gates, `*_y` for published comparisons. |
-| `quality` | the oracle study's table: input, base, all tiles, oracle at 50% | One row per image and method. |
+| `quality` | the oracle study's table: input, base, all tiles, oracle and random selection at the budgets | One row per image and method. |
 | `failures` | worst images of a method, listed and drawn | Reads the table `quality` writes. |
-| `latency` | time and peak memory of the base, all tiles and full frame | Needs a GPU for numbers that count. On CPU it only checks the code. |
+| `report` | the final tables and the quoted published numbers | Only formats what `quality` and `latency` wrote. |
+| `latency` | time and peak memory of the base, all tiles, full frame and a share of tiles | Needs a GPU for numbers that count. On CPU it only checks the code. |
 
 ## Where the rest of the spec goes
 
@@ -90,6 +91,10 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   The paper refiner's gates, attention product and residual scales add about 25 million
   elementwise multiplies per tile, and LayerNorm adds more. Neither is counted.
 - **`scorer_inputs`** is passed to `Scorer` by its caller. No command line builds one yet.
+- **Final tables cut selected images from the all-tiles result** (`quality.only_tiles`), which
+  equals `restore` because cores do not overlap. Random selection is averaged per image over
+  the seeds, metric by metric, not by averaging pixels.
+- **Latency at a budget** refines scattered tiles and leaves out the cost of choosing them.
 - **Random selection** is a function of (seed, image), so evaluation order and GPU count do not
   change it.
 - **`refine.taper` and `refine.chunk_size`** reach `restore` through `evaluation.every_tile`.

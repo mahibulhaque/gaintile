@@ -4,7 +4,9 @@
         --checkpoint /path/base/best.pt --refiner /path/paper/best.pt
 
 Methods: `base` alone, `all` (the refiner on every tile) and `full_frame` (one pass of the
-refiner over the whole image). On a GPU the models run in FP16 and the clock is read only
+refiner over the whole image). `--budgets` adds `tiles<percent>`: the base and the refiner on that
+share of tiles, scattered over the image. It stands for any selector at that budget, and leaves
+out the cost of choosing the tiles. On a GPU the models run in FP16 and the clock is read only
 after the GPU has finished. The time covers `pipeline.restore` from an input already on the
 device to an output still on it: decoding and host transfers are left out. The input is random
 noise, because the work of these methods does not depend on what the image shows.
@@ -33,8 +35,8 @@ from .pipeline import restore, restore_full_frame
 MIB = 2 ** 20
 
 
-def dense_methods(base, refiner, x: torch.Tensor,
-                  settings: RefineConfig) -> dict[str, Callable]:
+def timed_methods(base, refiner, x: torch.Tensor, settings: RefineConfig,
+                  budgets: tuple[float, ...] = ()) -> dict[str, Callable]:
     """One call per method, restoring `x` (1, 3, H, W)."""
     rows, cols = tile_grid(*x.shape[-2:])
 
@@ -42,9 +44,18 @@ def dense_methods(base, refiner, x: torch.Tensor,
         # Every tile is refined, so ranking them would only add time to the dense reference.
         return torch.zeros(rows * cols, device=x.device)
 
+    scattered = torch.randperm(rows * cols, generator=torch.Generator().manual_seed(0))
+    scattered = scattered.float().to(x.device)
+
+    def at_random(x, y0):
+        return scattered
+
+    chunks = {"taper": settings.taper, "chunk_size": settings.chunk_size}
     return {"base": partial(restore, base, x),
-            "all": partial(restore, base, x, refiner, in_order, 1.0,
-                           taper=settings.taper, chunk_size=settings.chunk_size),
+            **{f"tiles{round(budget * 100)}":
+               partial(restore, base, x, refiner, at_random, budget, **chunks)
+               for budget in budgets if budget < 1},  # a budget of 1 is `all`
+            "all": partial(restore, base, x, refiner, in_order, 1.0, **chunks),
             "full_frame": partial(restore_full_frame, base, x, refiner)}
 
 
@@ -115,10 +126,14 @@ def main(argv=None):
     parser.add_argument("--warmup", type=int, default=20, help="untimed calls before them")
     parser.add_argument("--height", type=int, default=2160)
     parser.add_argument("--width", type=int, default=3840)
+    parser.add_argument("--budgets", type=float, nargs="+", default=[],
+                        help="also time refining these shares of tiles")
     parser.add_argument("--set", nargs="*", default=[], dest="overrides")
     args = parser.parse_args(argv)
     if args.runs < 1 or args.warmup < 0:
         parser.error("--runs must be at least 1 and --warmup at least 0")
+    if not all(0 < budget <= 1 for budget in args.budgets):
+        parser.error("--budgets must be above 0 and at most 1")
 
     cfg = load_config(args.config, args.overrides)
     cuda = torch.cuda.is_available()
@@ -127,7 +142,7 @@ def main(argv=None):
     generator = torch.Generator().manual_seed(0)
     x = torch.rand(1, 3, args.height, args.width, generator=generator).to(device)
     with fp16(device):
-        results = benchmark(dense_methods(base, refiner, x, cfg.refine), device,
+        results = benchmark(timed_methods(base, refiner, x, cfg.refine, tuple(args.budgets)), device,
                             args.runs, args.warmup)
 
     rows, cols = tile_grid(args.height, args.width)
@@ -136,7 +151,7 @@ def main(argv=None):
                "batch": 1, "height": args.height, "width": args.width,
                "runs": args.runs, "warmup": args.warmup, "refiner": cfg.refiner,
                "tiles": rows * cols, "taper": cfg.refine.taper,
-               "chunk_size": cfg.refine.chunk_size,  # of `all`; the others have no chunks
+               "chunk_size": cfg.refine.chunk_size,  # of `all` and `tiles*`
                "methods": results}
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)

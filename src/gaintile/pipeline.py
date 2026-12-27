@@ -26,6 +26,11 @@ def _base_output(base, x: torch.Tensor) -> torch.Tensor:
     return base(pool_coarse(x), x[:, None], origin, origin)[0, 0]
 
 
+def top_tiles(scores: torch.Tensor, budget: float) -> torch.Tensor:
+    """The indices of the `round(budget * tiles)` best-scoring tiles, highest score first."""
+    return scores.argsort(descending=True, stable=True)[:round(budget * len(scores))]
+
+
 @torch.no_grad()
 def restore(base, x: torch.Tensor, refiner=None, selector: Selector | None = None,
             budget: float = 0.0, *, taper: int = 8, chunk_size: int = 32) -> Restoration:
@@ -55,7 +60,7 @@ def restore(base, x: torch.Tensor, refiner=None, selector: Selector | None = Non
     if k:
         if refiner is None or selector is None:
             raise ValueError("a budget needs both a refiner and a selector")
-        selected = scores.argsort(descending=True, stable=True)[:k]
+        selected = top_tiles(scores, budget)
         # The refiner sees the unclipped base output, as it will in training.
         inputs = torch.cat([x[0], base_output])
         halo = refiner.halo
