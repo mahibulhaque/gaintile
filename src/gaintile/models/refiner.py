@@ -37,6 +37,10 @@ class ProbeRefiner(nn.Module):
         """crops: (K, 6, h, w), x and y0 concatenated. Returns the residual, (K, 3, h, w)."""
         return self.head(self.blocks(F.silu(self.stem(crops))))
 
+    def full_frame(self, images: torch.Tensor) -> torch.Tensor:
+        """One pass over whole images. The probe is fully local, so this is `forward`."""
+        return self(images)
+
 
 class LayerNorm2d(nn.LayerNorm):
     """LayerNorm over the channels of each pixel of an (N, C, H, W) map."""
@@ -84,7 +88,7 @@ class PaperRefiner(nn.Module):
     """The 0.3M-parameter refiner behind the paper's results. Works at half resolution.
 
     Channel attention pools over the whole crop, so what it returns depends on the crop size.
-    It accepts only `crop` x `crop`, which keeps training and inference the same.
+    `forward` accepts only `crop` x `crop`, which keeps training and inference the same.
     """
 
     halo = 16
@@ -102,7 +106,15 @@ class PaperRefiner(nn.Module):
         if crops.shape[-2:] != (self.crop, self.crop):
             raise ValueError(f"the paper refiner takes {self.crop} x {self.crop} crops, "
                              f"got {tuple(crops.shape[-2:])}")
-        features = self.blocks(self.stem(F.pixel_unshuffle(crops, 2)))
+        return self.full_frame(crops)
+
+    def full_frame(self, images: torch.Tensor) -> torch.Tensor:
+        """One pass over (N, 6, H, W) images of any even size, without the crop-size check.
+
+        Attention then pools over far more than it saw in training. Only the full-frame
+        reference (`pipeline.restore_full_frame`) calls this.
+        """
+        features = self.blocks(self.stem(F.pixel_unshuffle(images, 2)))
         return F.pixel_shuffle(self.head(features), 2)
 
 

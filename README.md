@@ -7,9 +7,9 @@ precision, two GPUs, resume, time limit), evaluation and data inspection, tile g
 probe and paper refiners, refiner training on the frozen base, the scorer (untrained), random and
 learned selection and selective refinement through `pipeline.restore`, the crop cache, per-tile
 gains, the oracle selector and the oracle curve, and the oracle study's quality metrics (LPIPS,
-boundary and interior PSNR, failure cases).
+boundary and interior PSNR, failure cases), and latency and peak memory of the dense references.
 **Not built:** gain cache, scorer training, other
-selectors, latency, baselines.
+selectors, baselines.
 
 ## Run
 
@@ -83,6 +83,18 @@ python -m gaintile.failures --results runs/paper/quality_val.csv --method oracle
 Add `--view OUT_DIR` with `--config`, `--checkpoint` and `--refiner` to save a picture of each
 listed image. If LPIPS runs out of memory on full images, set `metrics.lpips_tile=512`.
 `notebooks/kaggle_quality.ipynb` runs this on Kaggle.
+
+Latency and peak memory compare the base, all tiles refined and one full-frame pass of the
+refiner, at batch 1, 2160 x 3840, FP16, on one GPU:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m gaintile.latency --config configs/paper.yaml \
+    --checkpoint runs/base/best.pt --refiner runs/paper/best.pt
+```
+
+It writes the median of 100 runs, the peak memory and the chunk size to `latency.json` in
+`out_dir`. For the quality of the full-frame pass, run `gaintile.quality` with `--full-frame
+--fp16`. `notebooks/kaggle_latency.ipynb` does both on Kaggle.
 
 On Kaggle, use `notebooks/kaggle_leakage.ipynb` for the splits, then
 `notebooks/kaggle_build_cache.ipynb`, `notebooks/kaggle_train_base.ipynb`,

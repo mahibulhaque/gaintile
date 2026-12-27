@@ -12,7 +12,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 
 | Module | Holds | What callers need to know |
 | --- | --- | --- |
-| `pipeline` | `restore(base, x, refiner, selector, budget)` | Full image in, `Restoration` out. The main test seam. |
+| `pipeline` | `restore(base, x, refiner, selector, budget)`, `restore_full_frame(base, x, refiner)` | Full image in, `Restoration` out. The main test seam. |
 | `geometry` | thumbnail pooling, coarse-map sampling, tiles, gather, taper, write-back | A crop reads exactly what the full image reads there. Padding is reflected and never written back. |
 | `selectors` | `random`, `learned` and `oracle` selection | A selector maps `(x, y0)` to one score per tile. |
 | `models/refiner` | the 3,651-parameter probe and the 299,004-parameter paper refiner | `build_refiner(name)`. Takes `x` and `y0` crops, returns a residual; `halo` sizes the crop. |
@@ -32,6 +32,7 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | `metrics` | PSNR, SSIM, boundary PSNR, LPIPS | `psnr_rgb` for gates, `*_y` for published comparisons. |
 | `quality` | the oracle study's table: input, base, all tiles, oracle at 50% | One row per image and method. |
 | `failures` | worst images of a method, listed and drawn | Reads the table `quality` writes. |
+| `latency` | time and peak memory of the base, all tiles and full frame | Needs a GPU for numbers that count. On CPU it only checks the code. |
 
 ## Where the rest of the spec goes
 
@@ -39,7 +40,6 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
 | --- | --- | --- |
 | Training the scorer | a new training module | Build a `TrainingRun` and pass it to `loop.fit`. |
 | Gain cache, other selectors | `gains`, `selectors` | Additions. |
-| Latency | `latency` | Addition. |
 
 ## Decisions made while building this
 
@@ -73,8 +73,12 @@ config ──> data.pairs ──> data.samples ──> training ──> loop ─
   `(x, y0)`. Latency measurements include that cost.
 - **The paper refiner accepts only 160 x 160 crops.** Its channel attention pools over the crop,
   so training and inference must match. Refiner training must cut its crops with
-  `geometry.gather(..., refiner.halo)`, as the pipeline does. A full-frame pass for the latency
-  comparison would need this check relaxed.
+  `geometry.gather(..., refiner.halo)`, as the pipeline does. The full-frame reference skips the
+  check through `refiner.full_frame`, so its attention pools over the whole image.
+- **The full-frame pass is reflect-padded by the halo**, as border tiles are, and has no taper.
+- **FP16 means autocast**, as in training; the weights stay float32.
+- **Dense all-tiles timing ranks nothing.** It passes `restore` constant scores, so no selector's
+  cost is counted. Decoding and host transfers are not timed.
 - **`refiner`** is read by `train_refiner` and by `evaluate --refiner`.
 - **Multiply-adds, measured against the spec's hand calculation** (convolutions only):
 

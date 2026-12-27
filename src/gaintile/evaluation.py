@@ -17,6 +17,11 @@ from .pipeline import restore
 from .selectors import random_selector
 
 
+def fp16(device: torch.device, enabled: bool = True):
+    """FP16 mixed precision as in training. CUDA only; elsewhere everything stays float32."""
+    return torch.autocast("cuda", dtype=torch.float16, enabled=enabled and device.type == "cuda")
+
+
 def every_tile(refiner, settings: RefineConfig) -> dict:
     """`evaluate`'s `refine` for refining all tiles; which selector ranks them makes no difference."""
     return {"refiner": refiner, "selector": random_selector(0), "budget": 1.0,
